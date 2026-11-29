@@ -29,6 +29,7 @@ import { CreatePollModal } from './CreatePollModal'
 import { PollCard } from './PollCard'
 import { ChatOptionsSheet } from './ChatOptionsSheet'
 import { ChatSearchPanel } from './ChatSearchPanel'
+import { PendingVideoPreview } from './PendingVideoPreview'
 
 import { dateLocale } from '@/lib/locale'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +38,7 @@ import { clearDeliveredNotifications } from '@/lib/notification-tray'
 import type { Message } from '@/features/chat/api'
 import {
   mediaKindOf, validateMediaFile, prepareImageForUpload, uploadErrorKey, playableAudioUrl, videoPosterUrl,
-  isBareUrl, isCloudinaryImageUrl, type MediaKind,
+  isBareUrl, isCloudinaryImageUrl, TRANSPARENT_POSTER, type MediaKind,
 } from '@/features/chat/media-upload'
 
 /** Message affiché localement pendant l'envoi d'une photo / vidéo (pas encore en base). */
@@ -412,7 +413,7 @@ function FullscreenVideoPlayer({ src, poster, onClose }: { src: string; poster?:
         <video
           ref={videoRef}
           src={src}
-          poster={poster}
+          poster={poster ?? TRANSPARENT_POSTER}
           autoPlay
           playsInline
           onPlay={(e) => pauseAllMedia(e.currentTarget)}
@@ -499,7 +500,7 @@ function VideoMessage({ src, uploadProgress }: { src: string; uploadProgress?: n
         <video
           // Sans image d'aperçu : #t=0.001 fait afficher la 1re image de la vidéo
           src={poster ? src : `${src}#t=0.001`}
-          poster={poster}
+          poster={poster ?? TRANSPARENT_POSTER}
           className="block w-full max-h-[320px] object-contain"
           preload="metadata"
           muted
@@ -1956,12 +1957,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
           {/* Preview */}
           <div className="flex-1 flex items-center justify-center px-4 overflow-hidden">
             {pendingFile.kind === 'VIDEO' ? (
-              <video
-                src={pendingFile.localUrl}
-                controls
-                playsInline
-                className="max-w-full max-h-full rounded-2xl object-contain shadow-xl bg-black"
-              />
+              <PendingVideoPreview src={pendingFile.localUrl} />
             ) : (
               <img
                 src={pendingFile.localUrl}

@@ -104,3 +104,9 @@ export function isBareUrl(text: string | null | undefined): boolean {
 export function isCloudinaryImageUrl(text: string | null | undefined): boolean {
   return !!text && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/\S+$/.test(text.trim())
 }
+
+/**
+ * Image transparente de 1 px utilisée comme `poster` des vidéos : sans poster, la WebView Android affiche
+ * son image d'attente par défaut (grand rond + triangle Play, étirée à la taille de la vidéo).
+ */
+export const TRANSPARENT_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
