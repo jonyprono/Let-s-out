@@ -1904,7 +1904,11 @@
     "closeVideo": "Close",
     "audioPlayError": "Unable to play this voice message.",
     "playAudio": "Play the voice message",
-    "pauseAudio": "Pause"
+    "pauseAudio": "Pause",
+    "playVideo": "Play the video",
+    "pauseVideo": "Pause the video",
+    "seekVideo": "Video position",
+    "fullscreenVideo": "Full screen"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "An error has occurred",

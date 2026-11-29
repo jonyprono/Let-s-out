@@ -94,3 +94,13 @@ export function videoPosterUrl(src: string): string | undefined {
     ? src.replace(/\.\w+$/, '.jpg')
     : undefined
 }
+
+/** Texte réduit à une seule URL (aucun autre mot) : ce n'est pas une vraie légende. */
+export function isBareUrl(text: string | null | undefined): boolean {
+  return !!text && /^https?:\/\/\S+$/.test(text.trim())
+}
+
+/** URL d'image Cloudinary (ancien message texte contenant seulement une photo). */
+export function isCloudinaryImageUrl(text: string | null | undefined): boolean {
+  return !!text && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/\S+$/.test(text.trim())
+}

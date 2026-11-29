@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion, useMotionValue, useTransform, animate } from 'motion/react'
 import { useParams, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Send, Play, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
+import { ChevronLeft, Send, Play, Pause, Maximize, Video, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConversationMessages, useConversation, chatApi, useSendMessage, useConversationPresence } from '@/features/chat/api'
@@ -35,7 +35,7 @@ import { clearDeliveredNotifications } from '@/lib/notification-tray'
 import type { Message } from '@/features/chat/api'
 import {
   mediaKindOf, validateMediaFile, prepareImageForUpload, uploadErrorKey, playableAudioUrl, videoPosterUrl,
-  type MediaKind,
+  isBareUrl, isCloudinaryImageUrl, type MediaKind,
 } from '@/features/chat/media-upload'
 
 /** Message affiché localement pendant l'envoi d'une photo / vidéo (pas encore en base). */
@@ -293,24 +293,200 @@ function AudioMessage({ src }: { src: string }) {
 }
 
 /**
+ * Visualiseur photo plein écran (rendu dans document.body) : fond noir, bouton fermer sombre
+ * translucide, fermeture en touchant le fond, en glissant vers le bas ou avec Échap.
+ */
+function PhotoViewer({ src, onClose }: { src: string; onClose: () => void }) {
+  const { t } = useTranslation()
+  const touchStartY = useRef<number | null>(null)
+  const [dragY, setDragY] = useState(0)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div
+      className="fixed inset-0 z-[300] bg-black flex flex-col animate-in fade-in duration-200"
+      style={{ backgroundColor: `rgba(0,0,0,${Math.max(0.4, 1 - Math.abs(dragY) / 400)})` }}
+      onClick={onClose}
+      onTouchStart={(e) => { if (e.touches.length === 1) touchStartY.current = e.touches[0].clientY }}
+      onTouchMove={(e) => {
+        if (touchStartY.current !== null && e.touches.length === 1) setDragY(e.touches[0].clientY - touchStartY.current)
+      }}
+      onTouchEnd={() => {
+        if (Math.abs(dragY) > 90) onClose()
+        touchStartY.current = null
+        setDragY(0)
+      }}
+    >
+      <div className="flex justify-end items-center px-4 pt-safe-4 pt-4 pb-2 shrink-0">
+        <button
+          type="button"
+          aria-label={t('chatDetails.closeVideo')}
+          onClick={(e) => { e.stopPropagation(); onClose() }}
+          className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center text-white active:scale-95 transition-transform"
+        >
+          <X className="w-6 h-6" />
+        </button>
+      </div>
+      <div className="flex-1 min-h-0 flex items-center justify-center px-2 pb-safe-4 pb-4">
+        <img
+          src={src}
+          alt={t('chatDetails.photo')}
+          onClick={(e) => e.stopPropagation()}
+          className="max-w-full max-h-full object-contain select-none"
+          style={{ transform: dragY ? `translateY(${dragY}px)` : undefined, transition: dragY ? 'none' : 'transform 0.2s ease-out' }}
+          draggable={false}
+        />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Lecteur vidéo plein écran : toucher la vidéo = lecture / pause (icône centrale en fondu),
+ * barre de progression déplaçable, temps écoulé / durée, bouton plein écran natif.
+ */
+function FullscreenVideoPlayer({ src, poster, onClose }: { src: string; poster?: string; onClose: () => void }) {
+  const { t } = useTranslation()
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [flash, setFlash] = useState<{ icon: 'play' | 'pause'; id: number } | null>(null)
+  const [flashVisible, setFlashVisible] = useState(false)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  // Icône centrale : apparaît puis s'efface en fondu
+  useEffect(() => {
+    if (!flash) return
+    setFlashVisible(true)
+    const hide = setTimeout(() => setFlashVisible(false), 450)
+    return () => clearTimeout(hide)
+  }, [flash])
+
+  const togglePlay = () => {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused) {
+      pauseAllMedia(v)
+      v.play().catch(() => setPlaying(false))
+      setFlash({ icon: 'play', id: Date.now() })
+    } else {
+      v.pause()
+      setFlash({ icon: 'pause', id: Date.now() })
+    }
+  }
+
+  const enterNativeFullscreen = () => {
+    const v = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+    if (!v) return
+    if (v.requestFullscreen) v.requestFullscreen().catch(() => v.webkitEnterFullscreen?.())
+    else v.webkitEnterFullscreen?.() // iPhone
+  }
+
+  return (
+    <div className="fixed inset-0 z-[300] bg-black flex flex-col animate-in fade-in duration-200" onClick={(e) => e.stopPropagation()}>
+      <div className="flex justify-end items-center px-4 pt-safe-4 pt-4 pb-2 shrink-0">
+        <button
+          type="button"
+          aria-label={t('chatDetails.closeVideo')}
+          onClick={onClose}
+          className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center text-white active:scale-95 transition-transform"
+        >
+          <X className="w-6 h-6" />
+        </button>
+      </div>
+
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-2" onClick={togglePlay}>
+        <video
+          ref={videoRef}
+          src={src}
+          poster={poster}
+          autoPlay
+          playsInline
+          onPlay={(e) => pauseAllMedia(e.currentTarget)}
+          onPlaying={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDuration(d) }}
+          onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDuration(d) }}
+          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          className="max-w-full max-h-full object-contain"
+        />
+        {flash && (
+          <div
+            key={flash.id}
+            className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-300 ${flashVisible ? 'opacity-100' : 'opacity-0'}`}
+          >
+            <div className="w-16 h-16 rounded-full bg-black/55 flex items-center justify-center animate-in zoom-in-75 duration-200">
+              {flash.icon === 'pause'
+                ? <Pause className="w-7 h-7 text-white fill-white" />
+                : <Play className="w-7 h-7 text-white fill-white ml-1" />}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Contrôles : lecture / pause, temps écoulé, progression, durée, plein écran */}
+      <div className="shrink-0 flex items-center gap-3 px-4 pt-3 pb-safe-4 pb-4 text-white" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          aria-label={playing ? t('chatDetails.pauseVideo') : t('chatDetails.playVideo')}
+          onClick={togglePlay}
+          className="w-9 h-9 flex items-center justify-center active:scale-95"
+        >
+          {playing ? <Pause className="w-5 h-5 fill-white" /> : <Play className="w-5 h-5 fill-white" />}
+        </button>
+        <span className="text-[12px] tabular-nums w-10 text-right">{formatMediaTime(currentTime)}</span>
+        <input
+          type="range"
+          min={0}
+          max={duration || 0}
+          step={0.1}
+          value={Math.min(currentTime, duration || 0)}
+          aria-label={t('chatDetails.seekVideo')}
+          onChange={(e) => {
+            const v = videoRef.current
+            if (!v) return
+            v.currentTime = Number(e.target.value)
+            setCurrentTime(v.currentTime)
+          }}
+          className="flex-1 h-1 accent-[#FF7A00] cursor-pointer"
+        />
+        <span className="text-[12px] tabular-nums w-10">{formatMediaTime(duration)}</span>
+        <button
+          type="button"
+          aria-label={t('chatDetails.fullscreenVideo')}
+          onClick={enterNativeFullscreen}
+          className="w-9 h-9 flex items-center justify-center active:scale-95"
+        >
+          <Maximize className="w-5 h-5" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
  * Vidéo dans une bulle : aperçu non rogné (ratio conservé), durée affichée, lecture en plein écran
  * avec les contrôles natifs (lecture / pause, barre de progression, temps, plein écran).
  * Le plein écran est rendu dans document.body : la bulle a une transformation CSS qui « piégeait »
  * l'élément `fixed` (vidéo rognée, il fallait faire défiler pour en voir le bas).
  */
 function VideoMessage({ src, uploadProgress }: { src: string; uploadProgress?: number }) {
-  const { t } = useTranslation()
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [duration, setDuration] = useState(0)
   const poster = videoPosterUrl(src)
   const isUploading = uploadProgress !== undefined
-
-  useEffect(() => {
-    if (!isFullscreen) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsFullscreen(false) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [isFullscreen])
 
   return (
     <>
@@ -345,40 +521,17 @@ function VideoMessage({ src, uploadProgress }: { src: string; uploadProgress?: n
             </div>
           )}
         </div>
+        {/* Durée (style WhatsApp) : icône caméra + 0:57 en bas à gauche */}
         {duration > 0 && !isUploading && (
-          <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white tabular-nums">
+          <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-white tabular-nums" style={{ background: 'rgba(0,0,0,0.6)' }}>
+            <Video className="w-3 h-3" aria-hidden="true" />
             {formatMediaTime(duration)}
           </span>
         )}
       </div>
 
       {isFullscreen && createPortal(
-        <div
-          className="fixed inset-0 z-[300] bg-black flex flex-col animate-in fade-in duration-200"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex justify-end items-center px-4 pt-safe-4 pt-4 pb-2 shrink-0">
-            <button
-              type="button"
-              aria-label={t('chatDetails.closeVideo')}
-              onClick={() => setIsFullscreen(false)}
-              className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center text-white active:scale-95 transition-transform"
-            >
-              <X className="w-6 h-6" />
-            </button>
-          </div>
-          <div className="flex-1 min-h-0 flex items-center justify-center px-2 pb-safe-4 pb-4">
-            <video
-              src={src}
-              poster={poster}
-              controls
-              autoPlay
-              playsInline
-              onPlay={(e) => pauseAllMedia(e.currentTarget)}
-              className="max-w-full max-h-full object-contain"
-            />
-          </div>
-        </div>,
+        <FullscreenVideoPlayer src={src} poster={poster} onClose={() => setIsFullscreen(false)} />,
         document.body,
       )}
     </>
@@ -1099,7 +1252,11 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
               // Group consecutive messages from same sender, breaking on system messages or date boundaries
               const isFirstInGroup = !nextMsg || nextMsg.type === 'SYSTEM' || nextMsg.senderId !== msg.senderId || showDateSep
 
-            const isImage = msg.type === 'IMAGE'
+            const isImage = msg.type === 'IMAGE' || (msg.type === 'TEXT' && isCloudinaryImageUrl(msg.content))
+            // Légende d'une photo : jamais l'URL du fichier (envoyée comme contenu quand il n'y a pas de légende)
+            const imageCaption = isImage && msg.content && msg.content !== msg.mediaUrl && !isBareUrl(msg.content)
+              ? msg.content
+              : undefined
             const isVideo = msg.type === 'VIDEO'
             const isAudio = msg.type === 'AUDIO'
             const isMedia = isImage || isVideo || isAudio
@@ -1276,7 +1433,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     onAvatarClick={() => openProfile(msg.senderId, senderName, senderAvatar)}
                     imageUrl={isImage && (msg.mediaUrl || msg.content) ? (msg.mediaUrl || msg.content || undefined) : undefined}
                     onImageClick={() => setFullscreenImage((msg.mediaUrl || msg.content) ?? null)}
-                    content={!isMedia && !msg.isDeleted && msg.type !== 'POLL' ? (msg.content ?? undefined) : (msg.mediaUrl ? (msg.content ?? undefined) : undefined)}
+                    content={isImage ? imageCaption : (!isMedia && !msg.isDeleted && msg.type !== 'POLL' ? (msg.content ?? undefined) : (msg.mediaUrl ? (msg.content ?? undefined) : undefined))}
                     bubbleClassName={msg.type === 'POLL' && msg.poll ? 'p-0 bg-transparent border-0 shadow-none' : undefined}
                     uploadProgress={msg._uploadProgress}
                     onReplyClick={msg.replyTo?.id ? () => jumpToMessage(msg.replyTo!.id) : undefined}
@@ -1540,21 +1697,9 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       )}
 
       {/* Fullscreen Image Viewer */}
-      {fullscreenImage && (
-        <div 
-          className="fixed inset-0 z-[300] bg-black/95 backdrop-blur-xl flex flex-col animate-in fade-in duration-200"
-          onClick={() => setFullscreenImage(null)}
-        >
-          <div className="flex justify-between items-center p-4 pt-safe-4 absolute top-0 left-0 right-0 z-10 bg-gradient-to-b from-black/60 to-transparent">
-            <span className="text-white/80 text-sm font-medium">Image</span>
-            <button onClick={() => setFullscreenImage(null)} className="w-10 h-10 rounded-full bg-white dark:bg-[#1A1A1A]/20 flex items-center justify-center text-white backdrop-blur-md active:scale-95 transition-transform">
-              <X className="w-6 h-6" />
-            </button>
-          </div>
-          <div className="flex-1 flex items-center justify-center pt-safe-top pb-safe-bottom">
-            <img src={fullscreenImage} alt="Fullscreen content" className="w-full h-full object-contain max-h-[100dvh]" />
-          </div>
-        </div>
+      {fullscreenImage && createPortal(
+        <PhotoViewer src={fullscreenImage} onClose={() => setFullscreenImage(null)} />,
+        document.body,
       )}
 
       {/* Message Context Menu — Messenger-style Bottom Sheet */}
@@ -1567,7 +1712,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
             ? t('chatDetails.ceMessageAEteSupprime')
             : msg.type === 'IMAGE' ? t('chatDetails.photo')
             : msg.type === 'VIDEO' ? t('chatDetails.video2')
-            : msg.type === 'AUDIO' ? '🎤 Message vocal'
+            : msg.type === 'AUDIO' ? t('chatDetails.voiceNote')
             : msg.content ?? ''
 
           return (

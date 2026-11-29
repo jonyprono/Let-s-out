@@ -1905,7 +1905,11 @@
     "closeVideo": "Fermer",
     "audioPlayError": "Impossible de lire ce message vocal.",
     "playAudio": "Écouter le message vocal",
-    "pauseAudio": "Mettre en pause"
+    "pauseAudio": "Mettre en pause",
+    "playVideo": "Lire la vidéo",
+    "pauseVideo": "Mettre la vidéo en pause",
+    "seekVideo": "Position dans la vidéo",
+    "fullscreenVideo": "Plein écran"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Une erreur est survenue",

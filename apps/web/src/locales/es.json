@@ -1905,7 +1905,11 @@
     "closeVideo": "Cerrar",
     "audioPlayError": "No se puede reproducir este mensaje de voz.",
     "playAudio": "Escuchar el mensaje de voz",
-    "pauseAudio": "Pausar"
+    "pauseAudio": "Pausar",
+    "playVideo": "Reproducir el vídeo",
+    "pauseVideo": "Pausar el vídeo",
+    "seekVideo": "Posición en el vídeo",
+    "fullscreenVideo": "Pantalla completa"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Se ha producido un error",

@@ -141,9 +141,18 @@ export function MessageBubble({
       
       <div className={cn("flex max-w-[85%] sm:max-w-[75%] flex-col gap-1", isSender ? "items-end" : "items-start")}>
         {imageUrl ? (
-          <div className="overflow-hidden rounded-[var(--radius-large)] border border-[var(--border-secondary)] relative group flex flex-col bg-white dark:bg-[#1A1A1A]">
+          /* Bulle photo (style WhatsApp) : liseré de la couleur de la bulle, photo arrondie pleine largeur,
+             heure + coches superposées sur un dégradé sombre (ou sous la légende s'il y en a une). */
+          <div
+            className={cn(
+              "relative flex flex-col w-60 max-w-full p-[3px] rounded-2xl overflow-hidden",
+              isSender
+                ? "bg-[var(--brand-orange-100)] dark:bg-[var(--brand-orange-500)] rounded-tr-sm"
+                : "bg-[var(--color-background-secondary)] rounded-tl-sm"
+            )}
+          >
             {props.replyTo && (
-              <div onClick={(e) => { e.stopPropagation(); onReplyClick?.() }} className="flex flex-col bg-black/5 dark:bg-white/10 rounded-md border-l-4 border-[#FF7A00] p-2 m-1 cursor-pointer overflow-hidden max-w-full">
+              <div onClick={(e) => { e.stopPropagation(); onReplyClick?.() }} className="flex flex-col bg-black/5 dark:bg-white/10 rounded-xl border-l-4 border-[#FF7A00] p-2 mb-[3px] cursor-pointer overflow-hidden max-w-full">
                 <span className="text-[11px] font-semibold text-[#FF7A00] truncate">
                   {props.replyTo.senderName}
                 </span>
@@ -152,45 +161,54 @@ export function MessageBubble({
                 </span>
               </div>
             )}
-            <img 
-              src={optimizeImageUrl(imageUrl, 320)}
-              alt="attachment"
-              loading="lazy"
-              decoding="async"
-              className={cn("max-h-[200px] w-auto object-cover transition-opacity", onImageClick && "cursor-pointer hover:opacity-90 active:opacity-75", status === 'sending' && "opacity-60 grayscale-[30%]")} 
-              onClick={(e) => {
-                if (onImageClick) {
-                  e.stopPropagation();
-                  onImageClick();
-                }
-              }}
-            />
-            {status === 'sending' && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/10 z-10 pointer-events-none">
-                <svg className="animate-spin h-8 w-8 text-white drop-shadow-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                {uploadProgress !== undefined && (
-                  <span className="absolute mt-14 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">{uploadProgress}%</span>
+            <div className="relative">
+              <img
+                src={optimizeImageUrl(imageUrl, 480)}
+                alt={t('chatDetails.photo')}
+                loading="lazy"
+                decoding="async"
+                className={cn(
+                  "block w-full min-h-[120px] max-h-[320px] object-cover rounded-[14px] bg-black/5 transition-opacity",
+                  onImageClick && "cursor-pointer active:opacity-80",
+                  status === 'sending' && "opacity-60 grayscale-[30%]"
                 )}
-              </div>
-            )}
-            {/* Caption (like WhatsApp) */}
-            {content && (
-              <div className={cn(
-                "px-3 pt-2 pb-1 text-[13px] font-poppins whitespace-pre-wrap break-words",
-                isSender ? "text-[#1B1818] dark:text-white" : "text-[#1B1818] dark:text-white"
-              )}>
-                {content}
-              </div>
-            )}
-            <div className={cn("absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] text-white bg-black/50", content && "relative bottom-auto right-auto self-end px-2 py-0.5 rounded-full text-[10px] bg-black/10 dark:bg-white/10 text-[var(--color-text-secondary)] mb-1 mr-2")}>
-              <span className="inline-flex items-center gap-1">
-                {time}
-                {isSender && renderStatusIcon()}
-              </span>
+                onClick={(e) => {
+                  if (onImageClick) {
+                    e.stopPropagation();
+                    onImageClick();
+                  }
+                }}
+              />
+              {status === 'sending' && (
+                <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
+                  <svg className="animate-spin h-8 w-8 text-white drop-shadow-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                  {uploadProgress !== undefined && (
+                    <span className="absolute mt-14 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">{uploadProgress}%</span>
+                  )}
+                </div>
+              )}
+              {!content && (
+                <div className="absolute inset-x-0 bottom-0 h-12 rounded-b-[14px] bg-gradient-to-t from-black/55 to-transparent pointer-events-none flex items-end justify-end px-2 pb-1.5">
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-white drop-shadow">
+                    {time}
+                    {isSender && renderStatusIcon()}
+                  </span>
+                </div>
+              )}
             </div>
+            {/* Légende (comme WhatsApp) : sous la photo, avec l'heure en fin de ligne */}
+            {content && (
+              <div className="flex flex-wrap items-end gap-2 px-2 pt-1.5 pb-0.5 text-[13px] font-poppins text-[#1B1818] dark:text-white">
+                <span className="selectable-text whitespace-pre-wrap break-words w-full" style={{ wordBreak: 'break-word' }}>{content}</span>
+                <span className="inline-flex items-center text-[10px] text-[var(--color-text-secondary)] dark:text-white/70 opacity-80 leading-none ml-auto shrink-0">
+                  {time}
+                  {isSender && renderStatusIcon()}
+                </span>
+              </div>
+            )}
           </div>
         ) : (
           <div
