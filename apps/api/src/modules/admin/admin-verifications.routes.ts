@@ -9,6 +9,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { createAndSendNotification } from '../notifications/notifications.routes'
 import { signedDocumentUrls } from '../../services/private-documents.service'
+import { getPendingCounts } from '../../services/admin-digest.service'
 import { badgeForEntityType } from '../../services/page-verification-policy'
 
 const ORG_STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'] as const
@@ -28,6 +29,11 @@ const APPLICANT_SELECT = {
 } as const
 
 export default async function adminVerificationsRoutes(app: FastifyInstance) {
+  // ══ Dossiers à traiter (badges rouges du menu + bloc « À traiter maintenant ») ══
+  app.get('/pending-counts', async (_req, reply) => {
+    return reply.send(await getPendingCounts(app.prisma))
+  })
+
   // ══ ONG partenaires ═════════════════════════════════════════════════════
   app.get('/charities', async (req, reply) => {
     const q = z.object({ status: z.enum(ORG_STATUSES).optional() }).parse(req.query)

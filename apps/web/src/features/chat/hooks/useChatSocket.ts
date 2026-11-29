@@ -41,6 +41,13 @@ let lastServerDataAt = 0
 let serverSupportsPong = false
 let hiddenAt = 0
 
+/** Présence : l'app est-elle au premier plan sur cet appareil ? (« En ligne » pour les autres) */
+function sendPresenceState() {
+  if (globalWs?.readyState !== WebSocket.OPEN) return
+  const hidden = typeof document !== 'undefined' && document.hidden
+  try { globalWs.send(JSON.stringify({ type: 'presence', state: hidden ? 'away' : 'active' })) } catch { /* reconnexion en cours */ }
+}
+
 function notifyHandlers(data: any) {
   messageHandlers.forEach((handler) => {
     try { handler(data) } catch (e) { console.error('[WS] handler error', e) }
@@ -108,8 +115,13 @@ function handleAppResume() {
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hiddenAt = Date.now()
-    else handleAppResume()
+    if (document.hidden) {
+      hiddenAt = Date.now()
+      sendPresenceState() // « away » : plus affiché en ligne pendant que l'app est en arrière-plan
+    } else {
+      handleAppResume()
+      sendPresenceState() // « active »
+    }
   })
 }
 if (typeof window !== 'undefined') {
@@ -164,6 +176,8 @@ function connectGlobal(token: string) {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
     lastServerDataAt = Date.now()
     startHeartbeat(ws)
+    // Nouvelle connexion : le serveur la considère active ; on précise si l'app est en arrière-plan
+    if (typeof document !== 'undefined' && document.hidden) sendPresenceState()
     // Reconnexion : les messages reçus pendant la coupure ne sont pas dans le cache → resynchro
     if (hasConnectedOnce) notifyHandlers({ type: 'ws:reconnected' })
     hasConnectedOnce = true
@@ -286,6 +300,20 @@ export function useChatSocket() {
         // puis resynchronisation serveur (source de vérité, ex. conversation absente du cache).
         applyMessageToConversationLists(qc, msg, userId)
         qc.invalidateQueries({ queryKey: ['chat', 'conversations'] })
+      }
+
+      if (data.type === 'presence' && typeof data.userId === 'string') {
+        const online = data.online === true
+        qc.setQueriesData<any[]>({ queryKey: ['chat', 'conversations'] }, (old) => {
+          if (!Array.isArray(old)) return old
+          return old.map((c) => (
+            !c.isGroup && c.members?.some((m: { userId: string }) => m.userId === data.userId)
+              ? { ...c, otherOnline: online }
+              : c
+          ))
+        })
+        qc.invalidateQueries({ queryKey: ['chat', 'presence'] })
+        return
       }
 
       if (data.type === 'ws:reconnected' || data.type === 'ws:resumed') {

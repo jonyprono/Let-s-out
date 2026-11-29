@@ -3105,6 +3105,15 @@
         "BLUE": "(empresas, marcas, locales, artistas, personalidades)",
         "GOLD": "(ONG, organizaciones humanitarias, instituciones oficiales)"
       }
+    },
+    "pending": {
+      "title": "Pendiente ahora",
+      "none": "No hay nada pendiente. Todo está al día.",
+      "kyc": "Expedientes KYC",
+      "charities": "Solicitudes de aprobación de ONG",
+      "pageVerifications": "Certificaciones de páginas",
+      "reports": "Denuncias",
+      "payouts": "Retiros del bote común"
     }
   },
   "chatOptions": {
@@ -3138,5 +3147,20 @@
     "confirmClearDesc": "Todos los mensajes se eliminarán solo para ti. {{name}} conservará el chat.",
     "confirmClearCta": "Vaciar",
     "cleared": "Chat vaciado"
+  },
+  "userOptions": {
+    "share": "Compartir este perfil",
+    "shareText": "Descubre el perfil de {{name}} en Let's Out",
+    "copyLink": "Copiar el enlace del perfil",
+    "linkCopied": "¡Enlace del perfil copiado!",
+    "mute": "Silenciar",
+    "muteDesc": "Dejar de recibir sus notificaciones",
+    "muted": "Usuario silenciado",
+    "report": "Denunciar este perfil",
+    "reportDesc": "Contenido abusivo, spam, perfil falso…",
+    "confirmBlockTitle": "¿Bloquear a {{name}}?",
+    "confirmUnblockTitle": "¿Desbloquear a {{name}}?",
+    "blockCta": "Bloquear",
+    "error": "Se ha producido un error. Inténtalo de nuevo."
   }
 }

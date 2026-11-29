@@ -11,6 +11,37 @@ function isMutedNow(mutedUntil: Date | null | undefined): boolean {
 // In-memory map: userId -> Set of WebSocket connections
 const connections = new Map<string, Set<WebSocket>>()
 
+// ── Présence « En ligne » ─────────────────────────────────────────────────────
+// Une connexion ouverte ne suffit pas : en arrière-plan, la WebView peut garder son socket ouvert.
+// Chaque socket porte un état « actif » (app au premier plan) envoyé par le client ; un utilisateur
+// est EN LIGNE seulement s'il a au moins un socket actif. Les sockets morts sont fermés par le
+// battement de cœur (≤ 40 s), ce qui le fait passer hors ligne.
+const activeSockets = new WeakSet<WebSocket>()
+
+export function isUserOnline(userId: string): boolean {
+  const sockets = connections.get(userId)
+  if (!sockets) return false
+  for (const ws of sockets) if (activeSockets.has(ws) && ws.readyState === ws.OPEN) return true
+  return false
+}
+
+/** Prévient immédiatement les interlocuteurs (discussions privées) d'un changement de présence. */
+async function broadcastPresence(app: FastifyInstance, userId: string, online: boolean) {
+  try {
+    const partners = await app.prisma.conversationMember.findMany({
+      where: {
+        userId: { not: userId },
+        conversation: { isGroup: false, members: { some: { userId } } },
+      },
+      select: { userId: true },
+    })
+    const payload = { type: 'presence', userId, online }
+    for (const id of new Set(partners.map((m) => m.userId))) broadcastToUser(id, payload)
+  } catch (e) {
+    app.log.warn(`[presence] diffusion impossible: ${String(e)}`)
+  }
+}
+
 export function broadcastToUser(userId: string, data: unknown) {
   const sockets = connections.get(userId)
   if (!sockets) return
@@ -174,9 +205,12 @@ export default async function chatRoutes(app: FastifyInstance) {
     }
 
     // Register connection
+    const wasOnline = isUserOnline(userId)
     if (!connections.has(userId)) connections.set(userId, new Set())
     connections.get(userId)!.add(socket)
+    activeSockets.add(socket) // le client précise ensuite s'il passe en arrière-plan
     app.log.info(`WS connected: ${userId} (${connections.get(userId)!.size} sockets)`)
+    if (!wasOnline) void broadcastPresence(app, userId, true)
 
     // Update last seen
     // Use updateMany so it silently skips if user not found (avoids P2025 crash)
@@ -190,7 +224,7 @@ export default async function chatRoutes(app: FastifyInstance) {
       if (!isAlive) { socket.terminate(); return }
       isAlive = false
       try { socket.ping() } catch { /* fermeture en cours */ }
-    }, 30_000)
+    }, 20_000)
 
     socket.on('message', async (raw: Buffer | string) => {
       isAlive = true
@@ -206,6 +240,17 @@ export default async function chatRoutes(app: FastifyInstance) {
         // Ping applicatif du client : il vérifie ainsi que la connexion est vivante
         if ((msg as { type: string }).type === 'ping') {
           socket.send(JSON.stringify({ type: 'pong' }))
+          return
+        }
+
+        // App au premier plan (« active ») ou en arrière-plan (« away ») sur cet appareil
+        if ((msg as { type: string }).type === 'presence') {
+          const state = (msg as { state?: string }).state
+          const before = isUserOnline(userId)
+          if (state === 'away') activeSockets.delete(socket)
+          else if (state === 'active') activeSockets.add(socket)
+          const after = isUserOnline(userId)
+          if (before !== after) void broadcastPresence(app, userId, after)
           return
         }
 
@@ -353,9 +398,16 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     socket.on('close', () => {
       clearInterval(heartbeat)
+      // Socket déjà fermé ici (readyState ≠ OPEN) : on se fie à son état actif juste avant la fermeture
+      const wasOnline = activeSockets.has(socket) || isUserOnline(userId)
+      activeSockets.delete(socket)
       connections.get(userId)?.delete(socket)
       if (connections.get(userId)?.size === 0) connections.delete(userId)
       app.log.info(`WS disconnected: ${userId}`)
+      if (wasOnline && !isUserOnline(userId)) {
+        void broadcastPresence(app, userId, false)
+        app.prisma.user.updateMany({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+      }
     })
   })
 
@@ -605,8 +657,13 @@ export default async function chatRoutes(app: FastifyInstance) {
           ? c.conversation.messages.filter((m) => m.createdAt > c.clearedAt!)
           : c.conversation.messages
 
+        // Discussion privée : l'interlocuteur est-il en ligne (app ouverte au premier plan) ?
+        const other = c.conversation.isGroup ? undefined : c.conversation.members.find((m) => m.userId !== sub)
+        const otherOnline = !!other && isUserOnline(other.userId)
+
         return {
           ...c.conversation,
+          otherOnline,
           messages: visibleMessages,
           // Always use the live event title if available — avoids showing stale Conversation.name
           // when the organizer renames the event after the conversation was created.
@@ -1379,7 +1436,7 @@ export default async function chatRoutes(app: FastifyInstance) {
 
     conversation.members.forEach((m: any) => {
       if (m.userId === sub) return
-      const isOnline = connections.has(m.userId) && connections.get(m.userId)!.size > 0
+      const isOnline = isUserOnline(m.userId)
       if (isOnline) {
         onlineCount++
         isOtherOnline = true

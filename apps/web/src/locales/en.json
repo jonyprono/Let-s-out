@@ -3101,6 +3101,15 @@
         "BLUE": "(companies, brands, venues, artists, public figures)",
         "GOLD": "(NGOs, humanitarian organizations, official institutions)"
       }
+    },
+    "pending": {
+      "title": "To handle now",
+      "none": "Nothing pending. Everything is up to date.",
+      "kyc": "KYC files",
+      "charities": "NGO approval requests",
+      "pageVerifications": "Page certifications",
+      "reports": "Reports",
+      "payouts": "Pool withdrawals"
     }
   },
   "chatOptions": {
@@ -3134,5 +3143,20 @@
     "confirmClearDesc": "All messages will be deleted on your side only. {{name}} will keep the chat.",
     "confirmClearCta": "Clear",
     "cleared": "Chat cleared"
+  },
+  "userOptions": {
+    "share": "Share this profile",
+    "shareText": "Check out {{name}}'s profile on Let's Out",
+    "copyLink": "Copy profile link",
+    "linkCopied": "Profile link copied!",
+    "mute": "Mute",
+    "muteDesc": "Stop receiving their notifications",
+    "muted": "User muted",
+    "report": "Report this profile",
+    "reportDesc": "Abusive content, spam, fake profile…",
+    "confirmBlockTitle": "Block {{name}}?",
+    "confirmUnblockTitle": "Unblock {{name}}?",
+    "blockCta": "Block",
+    "error": "Something went wrong. Please try again."
   }
 }

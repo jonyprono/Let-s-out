@@ -5,26 +5,37 @@ import { Medal01Icon } from 'hugeicons-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth.store'
 import { updateAdminActivity } from '@/app/components/admin/AdminRoute'
+import { usePendingCounts, type PendingCounts } from '@/features/admin/usePendingCounts'
 
-const navItems = [
-  { to: '/admin', end: true, label: 'Dashboard', icon: LayoutDashboard },
+// countKey : badge rouge = nombre de dossiers en attente pour cette rubrique
+const navItems: { to: string; end: boolean; label: string; labelKey?: string; icon: React.ComponentType<{ className?: string }>; countKey?: keyof PendingCounts }[] = [
+  { to: '/admin', end: true, label: 'Dashboard', icon: LayoutDashboard, countKey: 'reports' },
   { to: '/admin/users', end: false, label: 'Utilisateurs', icon: Users },
   { to: '/admin/events', end: false, label: 'Événements', icon: Calendar },
   { to: '/admin/badges', end: false, label: 'Badges & Récompenses', icon: Medal01Icon },
-  { to: '/admin/kyc', end: false, label: 'Vérifications KYC', icon: ShieldCheck },
-  { to: '/admin/charities', end: false, label: 'ONG partenaires', labelKey: 'adminVerif.charities.nav', icon: HeartHandshake },
-  { to: '/admin/page-verifications', end: false, label: 'Certification des pages', labelKey: 'adminVerif.pages.nav', icon: BadgeCheck },
+  { to: '/admin/kyc', end: false, label: 'Vérifications KYC', icon: ShieldCheck, countKey: 'kyc' },
+  { to: '/admin/charities', end: false, label: 'ONG partenaires', labelKey: 'adminVerif.charities.nav', icon: HeartHandshake, countKey: 'charities' },
+  { to: '/admin/page-verifications', end: false, label: 'Certification des pages', labelKey: 'adminVerif.pages.nav', icon: BadgeCheck, countKey: 'pageVerifications' },
   { to: '/admin/admins', end: false, label: 'Administrateurs', icon: Shield },
   { to: '/admin/support', end: false, label: 'Chats Support', icon: MessageSquare },
   { to: '/admin/bots', end: false, label: 'Agents IA', icon: Bot },
   { to: '/admin/audit', end: false, label: 'Audit FinTech', icon: FileText },
-  { to: '/admin/payouts', end: false, label: 'Déblocages', icon: Wallet },
+  { to: '/admin/payouts', end: false, label: 'Déblocages', icon: Wallet, countKey: 'payouts' },
   { to: '/admin/feature-flags', end: false, label: 'Feature Flags', icon: ToggleRight },
   { to: '/admin/settings', end: false, label: 'Paramètres Système', icon: Settings },
 ]
 
 export function AdminLayout() {
   const { t } = useTranslation()
+  const { data: pendingCounts } = usePendingCounts()
+  const badge = (key?: keyof PendingCounts) => {
+    const n = key && pendingCounts ? pendingCounts[key] : 0
+    return n > 0 ? (
+      <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+        {n > 99 ? '99+' : n}
+      </span>
+    ) : null
+  }
   const navigate = useNavigate()
   const user = useAuthStore(s => s.user)
   const logout = useAuthStore(s => s.logout)
@@ -88,6 +99,7 @@ export function AdminLayout() {
             >
               <item.icon className="w-4 h-4 shrink-0" />
               <span>{item.labelKey ? t(item.labelKey) : item.label}</span>
+              {badge(item.countKey)}
             </NavLink>
           ))}
         </nav>
@@ -142,6 +154,7 @@ export function AdminLayout() {
             >
               <item.icon className="w-3.5 h-3.5" />
               <span>{item.labelKey ? t(item.labelKey) : item.label}</span>
+              {badge(item.countKey)}
             </NavLink>
           ))}
         </nav>

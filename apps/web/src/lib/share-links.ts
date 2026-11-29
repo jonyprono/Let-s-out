@@ -9,10 +9,13 @@ import i18n from '@/lib/i18n'
  */
 const PUBLIC_APP_URL = (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined)?.replace(/\/$/, '') || 'https://letsout.app'
 
-export type ShareTarget = { kind: 'video'; id: string } | { kind: 'post'; id: string }
+/** profile : `id` = nom d'utilisateur (route /profile/:username) */
+export type ShareTarget = { kind: 'video'; id: string } | { kind: 'post'; id: string } | { kind: 'profile'; id: string }
+
+const SHARE_PATHS: Record<ShareTarget['kind'], string> = { video: 'videos', post: 'posts', profile: 'profile' }
 
 export function shareUrl(target: ShareTarget): string {
-  return `${PUBLIC_APP_URL}/${target.kind === 'video' ? 'videos' : 'posts'}/${encodeURIComponent(target.id)}`
+  return `${PUBLIC_APP_URL}/${SHARE_PATHS[target.kind]}/${encodeURIComponent(target.id)}`
 }
 
 /**
@@ -40,10 +43,11 @@ export async function shareContent(target: ShareTarget, opts: { title?: string; 
   }
 }
 
-async function copyLink(url: string) {
+/** Copie un lien dans le presse-papiers ; `successMessage` remplace le message par défaut. */
+export async function copyLink(url: string, successMessage?: string) {
   try {
     await navigator.clipboard.writeText(url)
-    toast.success(i18n.t('social.linkCopied'))
+    toast.success(successMessage ?? i18n.t('social.linkCopied'))
   } catch {
     toast.error(i18n.t('social.shareError'))
   }

@@ -25,6 +25,8 @@ export interface Conversation {
   lastMessageAt: string | null
   eventId: string | null
   blockStatus?: 'none' | 'i_blocked' | 'they_blocked'
+  /** Discussion privée : l'interlocuteur a l'app ouverte au premier plan (calculé par l'API) */
+  otherOnline?: boolean
   members: ConversationMember[]
   messages: Message[]
 }

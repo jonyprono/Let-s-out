@@ -294,9 +294,32 @@ export default fp(async (fastify: FastifyInstance) => {
   setTimeout(runPaymentReconcile, 15_000)
   const paymentTimer = setInterval(runPaymentReconcile, PAYMENT_RECONCILE_MS)
 
+  // ── Résumé quotidien des admins (e-mail) ──
+  // Vérifié toutes les 10 min : envoyé une fois par jour à partir de ADMIN_DIGEST_HOUR (heure du Bénin).
+  // Verrou Redis : un seul envoi par jour, même avec plusieurs instances ou un redémarrage.
+  const DIGEST_CHECK_MS = 10 * 60 * 1000
+  const runAdminDigest = async () => {
+    try {
+      const { beninNow, digestHour, sendDailyDigest } = await import('../services/admin-digest.service')
+      const { day, hour } = beninNow()
+      if (hour < digestHour()) return
+      const lockKey = `admin-digest:${day}`
+      const locked = await (fastify as any).redis.set(lockKey, '1', 'EX', 2 * 24 * 3600, 'NX')
+      if (locked !== 'OK') return
+      const sent = await sendDailyDigest((fastify as any).prisma)
+      if (sent) fastify.log.info(`[AdminDigest] Résumé du ${day} envoyé`)
+      else await (fastify as any).redis.del(lockKey) // non configuré / échec : nouvel essai plus tard
+    } catch (err: any) {
+      fastify.log.error({ err }, '[AdminDigest] Échec du résumé quotidien')
+    }
+  }
+  const digestTimer = setInterval(runAdminDigest, DIGEST_CHECK_MS)
+  setTimeout(runAdminDigest, 60_000)
+
   fastify.addHook('onClose', (_, done) => {
     clearInterval(timer)
     clearInterval(paymentTimer)
+    clearInterval(digestTimer)
     done()
   })
 })

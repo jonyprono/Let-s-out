@@ -3105,6 +3105,15 @@
         "BLUE": "(entreprises, marques, lieux, artistes, personnalités)",
         "GOLD": "(ONG, organisations humanitaires, institutions officielles)"
       }
+    },
+    "pending": {
+      "title": "À traiter maintenant",
+      "none": "Aucun dossier en attente. Tout est à jour.",
+      "kyc": "Dossiers KYC",
+      "charities": "Demandes d'agrément d'ONG",
+      "pageVerifications": "Certifications de pages",
+      "reports": "Signalements",
+      "payouts": "Déblocages de cagnotte"
     }
   },
   "chatOptions": {
@@ -3138,5 +3147,20 @@
     "confirmClearDesc": "Tous les messages seront supprimés de votre côté uniquement. {{name}} conservera la discussion.",
     "confirmClearCta": "Effacer",
     "cleared": "Discussion effacée"
+  },
+  "userOptions": {
+    "share": "Partager ce profil",
+    "shareText": "Découvre le profil de {{name}} sur Let's Out",
+    "copyLink": "Copier le lien du profil",
+    "linkCopied": "Lien du profil copié !",
+    "mute": "Mettre en sourdine",
+    "muteDesc": "Ne plus recevoir ses notifications",
+    "muted": "Utilisateur mis en sourdine",
+    "report": "Signaler ce profil",
+    "reportDesc": "Contenu abusif, spam, faux profil…",
+    "confirmBlockTitle": "Bloquer {{name}} ?",
+    "confirmUnblockTitle": "Débloquer {{name}} ?",
+    "blockCta": "Bloquer",
+    "error": "Une erreur est survenue. Réessayez."
   }
 }

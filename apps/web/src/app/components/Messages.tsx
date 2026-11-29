@@ -169,6 +169,8 @@ export function Messages(_props: MessagesProps) {
             id: conv.id,
             isGroup: conv.isGroup,
             isRadar: conv.isRadar ?? false,
+            // Pastille verte : uniquement si l'API certifie l'interlocuteur en ligne (jamais pour un groupe)
+            isOnline: !conv.isGroup && conv.otherOnline === true,
             name,
             avatarUrl,
             lastMessageAt: conv.lastMessageAt,
@@ -492,8 +494,8 @@ const ConvItem = memo(function ConvItem({ conv, onNavigate, onContextMenu, onPre
             }
           />
         </div>
-        {/* Status spot */}
-        {!conv.isGroup && (
+        {/* Pastille « En ligne » : seulement si l'interlocuteur est réellement en ligne */}
+        {!conv.isGroup && conv.isOnline === true && (
           <div className="absolute w-[8px] h-[8px] bg-[#22C55E] rounded-full" style={{ left: '32px', top: '38px' }} />
         )}
       </div>

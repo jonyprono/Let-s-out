@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { interestLabel } from '@/lib/interests'
 import i18n from '@/lib/i18n'
-import { Settings, UserPlus, Calendar, Users, Activity, ChevronLeft, MessageCircle, Check, UserCheck, Loader2, MoreVertical, BellOff, AlertTriangle, Ban, FileText, Camera, X } from 'lucide-react';
+import { Settings, UserPlus, Calendar, Users, Activity, ChevronLeft, MessageCircle, Check, UserCheck, Loader2, MoreVertical, FileText, Camera, X } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
 import { EditProfileModal } from '@/features/users/components/EditProfileModal';
 import { InterestsSheet } from '@/features/users/components/InterestsSheet';
@@ -16,7 +16,7 @@ import { chatApi, useConversations } from '@/features/chat/api';
 import { useNavigate, useParams, useLocation } from 'react-router';
 import { EventCard } from '@/components/shared/EventCard';
 import { toast } from 'sonner';
-import { ReportModal } from '@/components/shared/ReportModal';
+import { UserOptionsSheet } from '@/features/users/components/UserOptionsSheet';
 import { pagesApi, Page } from '@/features/pages/api';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 
@@ -45,9 +45,7 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
   const [showInterestsSheet, setShowInterestsSheet] = useState(false);
   const { username } = useParams<{ username?: string }>();
   const preloadedProfile = location.state?.profile;
-  const [showBlockModal, setShowBlockModal] = useState(false);
   const [showActionsSheet, setShowActionsSheet] = useState(false);
-  const [showReportModal, setShowReportModal] = useState(false);
   const [fullscreenMedia, setFullscreenMedia] = useState<{ url: string; title: string; type: 'avatar' | 'cover' } | null>(null);
 
   // Scroll to top whenever the profile page mounts
@@ -181,53 +179,6 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
   });
 
 
-
-  // Block/Unblock mutation
-  const blockMut = useMutation({
-    mutationFn: async () => {
-      if (effectiveFriendStatus === 'blocked') {
-        await usersApi.unblockUser(targetUserId!);
-      } else {
-        await usersApi.blockUser(targetUserId!);
-      }
-    },
-    onMutate: () => setShowBlockModal(false),
-    onSuccess: () => {
-      toast.success(effectiveFriendStatus === 'blocked' ? t('profileV2.utilisateurDebloque') : t('profileV2.utilisateurBloque2'));
-      qc.invalidateQueries({ queryKey: ['public-profile', targetUsername] });
-    },
-    onError: () => toast.error(t('profileV2.erreurLorsDeL'))
-  });
-
-  // Mute mutation (mirrors UserProfileSheet)
-  const muteMut = useMutation({
-    mutationFn: async () => {
-      const dm = await chatApi.createDM(targetUserId!);
-      await chatApi.muteConversation(dm.id, isMuted ? null : new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000).toISOString());
-      return !isMuted;
-    },
-    onSuccess: (nowMuted) => {
-      qc.invalidateQueries({ queryKey: ['chat', 'conversations'] });
-      setTimeout(() => {
-        setShowActionsSheet(false);
-        toast.success(nowMuted ? 'Utilisateur mis en sourdine' : t('profileV2.notificationsReactivees'));
-      }, 400); // Short delay for better UX
-    },
-    onError: (err: any) => toast.error(err.response?.data?.error || 'Erreur')
-  });
-
-  // Report mutation (mirrors UserProfileSheet)
-  const reportMut = useMutation({
-    mutationFn: async (reason: string) => {
-      if (!targetUserId) throw new Error('No user id');
-      await usersApi.reportUser(targetUserId, reason);
-    },
-    onSuccess: () => {
-      toast.success(t('profileV2.utilisateurSignale'));
-      setShowReportModal(false);
-    },
-    onError: () => toast.error(t('profileV2.erreurLorsDuSignalement'))
-  });
 
   // Navigate to chat
   const handleMessage = async () => {
@@ -778,144 +729,27 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
         <InterestsSheet open={showInterestsSheet} onClose={() => setShowInterestsSheet(false)} initial={interests} />
       )}
 
-      {/* ── Actions bottom sheet (⋮ menu) ──────────────────────────────── */}
-      {showActionsSheet && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setShowActionsSheet(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-white dark:bg-[#1A1A1A] rounded-t-3xl shadow-2xl animate-in slide-in-from-bottom duration-300 flex flex-col max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Handle */}
-            <div className="flex justify-center pt-3 pb-1">
-              <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-gray-600" />
-            </div>
-            {/* Header */}
-            <div className="px-5 pt-2 pb-4 border-b border-gray-100 dark:border-white/10">
-              <p className="text-[16px] font-bold text-gray-900 dark:text-white text-center">{displayName}</p>
-            </div>
-            {/* Actions */}
-            <div className="px-4 py-3 flex flex-col gap-1 overflow-y-auto hide-scrollbar" style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}>
-              {/* Mute */}
-              <button
-                onClick={() => muteMut.mutate()}
-                disabled={muteMut.isPending}
-                className="flex items-center gap-4 w-full px-3 py-4 rounded-2xl hover:bg-gray-50 dark:hover:bg-white/5 active:bg-gray-100 dark:active:bg-white/10 transition-colors text-left"
-              >
-                <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center shrink-0">
-                  {muteMut.isPending ? <Loader2 className="w-5 h-5 animate-spin text-gray-500" /> : <BellOff className="w-5 h-5 text-gray-600 dark:text-gray-300" strokeWidth={1.5} />}
-                </div>
-                <div className={muteMut.isPending ? "opacity-50" : ""}>
-                  <p className="text-[15px] font-semibold text-gray-900 dark:text-white">
-                    {isMuted ? t('profileV2.reactiverLesNotifications') : 'Mettre en sourdine'}
-                  </p>
-                  <p className="text-[12px] text-gray-400">
-                    {isMuted ? t('profileV2.recevoirANouveauSesNotifications') : 'Ne plus recevoir ses notifications'}
-                  </p>
-                </div>
-              </button>
-              {/* Report */}
-              <button
-                onClick={() => {
-                  setTimeout(() => {
-                    setShowActionsSheet(false);
-                    setShowReportModal(true);
-                  }, 150);
-                }}
-                className="flex items-center gap-4 w-full px-3 py-4 rounded-2xl hover:bg-gray-50 dark:hover:bg-white/5 active:bg-gray-100 dark:active:bg-white/10 transition-colors text-left"
-              >
-                <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5 text-amber-500" strokeWidth={1.5} />
-                </div>
-                <div>
-                  <p className="text-[15px] font-semibold text-gray-900 dark:text-white"><span>{t('profileV2.signalerCetUtilisateur')}</span></p>
-                  <p className="text-[12px] text-gray-400">Contenu abusif, spam, faux profil…</p>
-                </div>
-              </button>
-              {/* Block / Unblock */}
-              <button
-                onClick={() => {
-                  setTimeout(() => {
-                    setShowActionsSheet(false);
-                    setShowBlockModal(true);
-                  }, 150);
-                }}
-                className="flex items-center gap-4 w-full px-3 py-4 rounded-2xl hover:bg-red-50 dark:hover:bg-red-500/5 active:bg-red-100 dark:active:bg-red-500/10 transition-colors text-left"
-              >
-                <div className="w-10 h-10 rounded-full bg-red-50 dark:bg-red-500/10 flex items-center justify-center shrink-0">
-                  <Ban className="w-5 h-5 text-red-500" strokeWidth={1.5} />
-                </div>
-                <div>
-                  <p className="text-[15px] font-semibold text-red-500">
-                    {effectiveFriendStatus === 'blocked' ? t('profileV2.debloquerCetUtilisateur') : t('profileV2.bloquerCetUtilisateur')}
-                  </p>
-                  <p className="text-[12px] text-gray-400">
-                    {effectiveFriendStatus === 'blocked' ? t('profileV2.retablirLeContact') : t('profileV2.empecherTouteInteraction')}
-                  </p>
-                </div>
-              </button>
-            </div>
-            <div className="h-4" />
-          </div>
-        </div>
+      {/* ── Menu ⋮ : partager, copier le lien, sourdine, signaler, bloquer (au-dessus de la barre de navigation) ── */}
+      {!isOwnProfile && targetUserId && targetUsername && (
+        <UserOptionsSheet
+          open={showActionsSheet}
+          onClose={() => setShowActionsSheet(false)}
+          userId={targetUserId}
+          username={targetUsername}
+          displayName={displayName}
+          isMuted={isMuted}
+          isBlocked={effectiveFriendStatus === 'blocked'}
+          onBlockChange={(nowBlocked) => {
+            setLocalFriendStatus(nowBlocked ? 'blocked' : 'none')
+            qc.invalidateQueries({ queryKey: ['public-profile', targetUsername] })
+            // Utilisateur bloqué : on quitte son profil
+            if (nowBlocked) {
+              if (window.history.state && window.history.state.idx > 0) navigate(-1)
+              else navigate('/home', { replace: true })
+            }
+          }}
+        />
       )}
-
-      {/* ── Block confirmation modal (responsive) ───────────────────────── */}
-      {showBlockModal && (
-        <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setShowBlockModal(false)}
-        >
-          <div
-            className="bg-white dark:bg-[#1A1A1A] w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-xl animate-in slide-in-from-bottom duration-300"
-            style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Handle on mobile */}
-            <div className="flex justify-center mb-4 sm:hidden">
-              <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-gray-600" />
-            </div>
-            <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-3">
-              <Ban className="w-6 h-6 text-red-500" />
-            </div>
-            <h3 className="text-[18px] font-bold text-center text-gray-900 dark:text-white mb-2">
-              {effectiveFriendStatus === 'blocked' ? t('profileV2.debloquer') : 'Bloquer'} cet utilisateur ?
-            </h3>
-            <p className="text-[14px] text-center text-gray-500 dark:text-gray-400 mb-6 leading-relaxed">
-              {effectiveFriendStatus === 'blocked'
-                ? t('profileV2.lUtilisateurPourraDeNouveau')
-                : t('profileV2.lUtilisateurNePourraPlus')}
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowBlockModal(false)}
-                className="flex-1 py-3.5 bg-gray-100 dark:bg-gray-800 rounded-2xl font-semibold text-gray-800 dark:text-gray-200 text-[15px]"
-              >
-                <span>{t('profileV2.annuler')}</span>
-              </button>
-              <button
-                onClick={() => blockMut.mutate()}
-                disabled={blockMut.isPending}
-                className="flex-1 py-3.5 bg-red-500 text-white rounded-2xl font-semibold text-[15px] flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {blockMut.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : effectiveFriendStatus === 'blocked' ? t('profileV2.debloquer') : 'Bloquer'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Report modal ────────────────────────────────────────────────── */}
-      {/* ── Report modal ────────────────────────────────────────────────── */}
-      <ReportModal
-        open={showReportModal}
-        onClose={() => setShowReportModal(false)}
-        onConfirm={(reason) => reportMut.mutate(reason)}
-        isPending={reportMut.isPending}
-        type="USER"
-      />
 
       {/* ── Fullscreen Photo Viewer (Facebook-style) ────────────────────────── */}
       {fullscreenMedia && (
