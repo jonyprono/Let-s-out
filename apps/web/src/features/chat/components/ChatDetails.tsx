@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion, useMotionValue, useTransform, animate } from 'motion/react'
 import { useParams, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Send, Play, Pause, Maximize, Video, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronDown, Send, Play, Pause, Maximize, Video, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConversationMessages, useConversation, chatApi, useSendMessage, useConversationPresence } from '@/features/chat/api'
@@ -27,6 +27,8 @@ import { GroupChatInfoSheet } from './GroupChatInfoSheet'
 import { ForwardMessageModal } from './ForwardMessageModal'
 import { CreatePollModal } from './CreatePollModal'
 import { PollCard } from './PollCard'
+import { ChatOptionsSheet } from './ChatOptionsSheet'
+import { ChatSearchPanel } from './ChatSearchPanel'
 
 import { dateLocale } from '@/lib/locale'
 import { useTranslation } from 'react-i18next'
@@ -605,6 +607,11 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     : null)
 
   const otherMember = conversation?.isGroup ? null : targetMember
+  // Menu « ⋮ » d'une discussion privée (sourdine / blocage)
+  const [showChatOptions, setShowChatOptions] = useState(false)
+  const [showSearch, setShowSearch] = useState(false)
+  const myMembership = conversation?.members?.find(m => m.userId === user?.id)
+  const isConversationMuted = !!myMembership?.mutedUntil && new Date(myMembership.mutedUntil).getTime() > Date.now()
 
   const memberCount = conversation?.members?.length ?? 0
 
@@ -731,6 +738,78 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     highlightTimerRef.current = setTimeout(() => setHighlightedMsgId(null), 1600)
   }, [t])
   useEffect(() => () => clearTimeout(highlightTimerRef.current), [])
+
+  /**
+   * Aller à un message (résultat de recherche, citation) : s'il n'est pas dans l'historique affiché,
+   * les pages plus anciennes sont chargées (50 messages par page, 20 pages au plus) jusqu'à le trouver.
+   */
+  const goToMessage = useCallback(async (messageId: string) => {
+    if (!id) return
+    const key = ['chat', 'messages', id]
+    const isLoaded = () => (qc.getQueryData<Message[]>(key) ?? []).some((m) => m.id === messageId)
+    if (!isLoaded()) {
+      const loadingToast = toast.loading(t('chatOptions.loadingOlder'))
+      try {
+        for (let page = 0; page < 20 && !isLoaded(); page++) {
+          const current = qc.getQueryData<Message[]>(key) ?? []
+          const oldest = current[current.length - 1]
+          if (!oldest) break
+          const older = await chatApi.getMessages(id, 50, oldest.createdAt)
+          if (older.length === 0) break
+          qc.setQueryData<Message[]>(key, (old = []) => {
+            const known = new Set(old.map((m) => m.id))
+            const added = older
+              .filter((m) => !known.has(m.id))
+              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            return [...old, ...added] // plus récent → plus ancien
+          })
+        }
+      } catch {
+        /* le toast « introuvable » de jumpToMessage prend le relais */
+      } finally {
+        toast.dismiss(loadingToast)
+      }
+    }
+    // Laisser React afficher les messages chargés avant d'y aller
+    requestAnimationFrame(() => setTimeout(() => jumpToMessage(messageId), 60))
+  }, [id, qc, t, jumpToMessage])
+
+  // ── Nouveaux messages pendant qu'on relit l'historique (style WhatsApp) ─────────────────────
+  // Remonté dans la discussion : pas de retour forcé en bas ; un bouton ⌄ avec compteur indique
+  // les nouveaux messages reçus des autres. En bas : les messages s'affichent directement.
+  const NEAR_BOTTOM_PX = 150
+  const isNearBottomRef = useRef(true)
+  const [showScrollDown, setShowScrollDown] = useState(false)
+  const [unseenCount, setUnseenCount] = useState(0)
+  const handleMessagesScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    // flex-col-reverse : scrollTop = 0 tout en bas, négatif en remontant
+    const near = Math.abs(e.currentTarget.scrollTop) < NEAR_BOTTOM_PX
+    isNearBottomRef.current = near
+    setShowScrollDown(!near)
+    if (near) setUnseenCount(0)
+  }, [])
+  const newestSeenIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    const newest = messages[0]
+    const prevId = newestSeenIdRef.current
+    newestSeenIdRef.current = newest?.id ?? null
+    if (!newest || !prevId || newest.id === prevId) return
+    const prevIndex = messages.findIndex((m) => m.id === prevId)
+    if (prevIndex <= 0) return // liste rechargée / remplacée : rien à compter
+    const fromOthers = messages
+      .slice(0, prevIndex)
+      .filter((m) => m.senderId !== user?.id && !m.id.startsWith('optimistic') && !m.id.startsWith('uploading'))
+    if (fromOthers.length > 0 && !isNearBottomRef.current) setUnseenCount((c) => c + fromOthers.length)
+  }, [messages, user?.id])
+  const inputAreaRef = useRef<HTMLDivElement>(null)
+  const [inputAreaHeight, setInputAreaHeight] = useState(72)
+  useEffect(() => {
+    const el = inputAreaRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setInputAreaHeight(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   /** Après un envoi : retour immédiat tout en bas (avant et après l'ajout du message optimiste). */
   const scrollToBottomAfterSend = useCallback(() => {
@@ -1143,9 +1222,11 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
 
           <div className="flex items-center gap-0.5">
             <button
+              aria-label={t('chatOptions.menu')}
               onClick={() => {
+                // Discussion privée : options (sourdine / blocage). Le profil s'ouvre via le nom / la photo.
                 if (!isGroup && otherMember) {
-                  openProfile(otherMember.userId, otherMember.user?.profile?.displayName, otherMember.user?.profile?.avatarUrl)
+                  setShowChatOptions(true)
                 } else if (isGroup && event) {
                   setShowEventInfo(true)
                 }
@@ -1215,6 +1296,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       {/* Messages Area */}
       <div
         ref={messagesContainerRef}
+        onScroll={handleMessagesScroll}
         className="flex-1 flex flex-col-reverse overflow-y-auto p-4 space-y-1.5 space-y-reverse bg-[var(--color-background-primary)]"
         style={{ paddingBottom: 'calc(80px + env(safe-area-inset-bottom, 0px))' }}
       >
@@ -1436,7 +1518,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     content={isImage ? imageCaption : (!isMedia && !msg.isDeleted && msg.type !== 'POLL' ? (msg.content ?? undefined) : (msg.mediaUrl ? (msg.content ?? undefined) : undefined))}
                     bubbleClassName={msg.type === 'POLL' && msg.poll ? 'p-0 bg-transparent border-0 shadow-none' : undefined}
                     uploadProgress={msg._uploadProgress}
-                    onReplyClick={msg.replyTo?.id ? () => jumpToMessage(msg.replyTo!.id) : undefined}
+                    onReplyClick={msg.replyTo?.id ? () => { void goToMessage(msg.replyTo!.id) } : undefined}
                     replyTo={msg.replyTo ? {
                       senderName: msg.replyTo.sender?.profile?.displayName ?? t('chatDetails.quelquUn'),
                       content: msg.replyTo.content ?? '',
@@ -1531,8 +1613,26 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
         )}
       </div>
 
+      {/* Bouton « aller en bas » + compteur des nouveaux messages (visible quand on a remonté) */}
+      {showScrollDown && (
+        <button
+          type="button"
+          onClick={() => { scrollToBottom(true); setUnseenCount(0) }}
+          aria-label={unseenCount > 0 ? t('chatDetails.newMessagesAria', { count: unseenCount }) : t('chatDetails.scrollToBottom')}
+          className="fixed right-4 z-30 w-11 h-11 rounded-full bg-white dark:bg-[#2A2A2A] border border-gray-200 dark:border-[#333] shadow-lg flex items-center justify-center active:scale-95 transition-transform animate-in fade-in zoom-in-90 duration-150"
+          style={{ bottom: `calc(env(safe-area-inset-bottom, 0px) + ${inputAreaHeight + 12}px)` }}
+        >
+          <ChevronDown className="w-6 h-6 text-gray-700 dark:text-gray-200" />
+          {unseenCount > 0 && (
+            <span className="absolute -top-1.5 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-[#FF7A00] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+              {unseenCount > 99 ? '99+' : unseenCount}
+            </span>
+          )}
+        </button>
+      )}
+
       {/* Input Area — fixed at the bottom (nav is hidden for /chat/ routes) */}
-      <div className="fixed left-0 right-0 z-20 bg-[var(--color-background-primary)] border-t border-[#F2F2F2] dark:border-[#222] flex flex-col" style={{ bottom: 'env(safe-area-inset-bottom, 0px)' }}>
+      <div ref={inputAreaRef} className="fixed left-0 right-0 z-20 bg-[var(--color-background-primary)] border-t border-[#F2F2F2] dark:border-[#222] flex flex-col" style={{ bottom: 'env(safe-area-inset-bottom, 0px)' }}>
         {/* Reply preview banner */}
         {replyToMsg && (
           <div className="flex items-center gap-3 px-4 pt-3 pb-1">
@@ -1700,6 +1800,27 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       {fullscreenImage && createPortal(
         <PhotoViewer src={fullscreenImage} onClose={() => setFullscreenImage(null)} />,
         document.body,
+      )}
+
+      {!isGroup && otherMember && id && (
+        <ChatOptionsSheet
+          open={showChatOptions}
+          onClose={() => setShowChatOptions(false)}
+          conversationId={id}
+          otherUserId={otherMember.userId}
+          otherUserName={otherMember.user?.profile?.displayName ?? t('chatDetails.quelquUn')}
+          isMuted={isConversationMuted}
+          blockStatus={blockStatus}
+          onSearch={() => setShowSearch(true)}
+        />
+      )}
+
+      {showSearch && id && (
+        <ChatSearchPanel
+          conversationId={id}
+          onClose={() => setShowSearch(false)}
+          onSelect={(r) => { setShowSearch(false); void goToMessage(r.id) }}
+        />
       )}
 
       {/* Message Context Menu — Messenger-style Bottom Sheet */}

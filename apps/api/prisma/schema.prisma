@@ -387,6 +387,8 @@ model ConversationMember {
   lastReadAt      DateTime?
   lastDeliveredAt DateTime?
   mutedUntil      DateTime?
+  /// « Effacer la discussion » (pour ce membre seulement) : les messages antérieurs ne lui sont plus montrés
+  clearedAt       DateTime?
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 

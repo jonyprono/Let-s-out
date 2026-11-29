@@ -3,6 +3,11 @@ import type { WebSocket } from 'ws'
 import { sendPushToUser } from '../../services/push.service'
 import { aiService } from '../../services/ai.service'
 
+/** Discussion mise en sourdine par ce membre (POST /conversations/:id/mute) jusqu'à cette date. */
+function isMutedNow(mutedUntil: Date | null | undefined): boolean {
+  return !!mutedUntil && mutedUntil.getTime() > Date.now()
+}
+
 // In-memory map: userId -> Set of WebSocket connections
 const connections = new Map<string, Set<WebSocket>>()
 
@@ -467,7 +472,8 @@ export default async function chatRoutes(app: FastifyInstance) {
       const groupName = conversation.name || (conversation.isGroup ? 'Groupe' : message.sender.profile?.displayName)
 
       // Notify other members who are offline/not the sender
-      const offlineMembers = conversation?.members.filter(m => m.userId !== sub) || []
+      // (sauf ceux qui ont mis la discussion en sourdine : ni notification, ni push)
+      const offlineMembers = conversation?.members.filter(m => m.userId !== sub && !isMutedNow(m.mutedUntil)) || []
       
       const safeContentForBody = finalContent || ''
 
@@ -594,8 +600,14 @@ export default async function chatRoutes(app: FastifyInstance) {
               },
             })
 
+        // « Effacer la discussion » : le dernier message n'est plus montré s'il est antérieur à l'effacement
+        const visibleMessages = c.clearedAt
+          ? c.conversation.messages.filter((m) => m.createdAt > c.clearedAt!)
+          : c.conversation.messages
+
         return {
           ...c.conversation,
+          messages: visibleMessages,
           // Always use the live event title if available — avoids showing stale Conversation.name
           // when the organizer renames the event after the conversation was created.
           name: c.conversation.event?.title ?? c.conversation.name,
@@ -818,7 +830,12 @@ export default async function chatRoutes(app: FastifyInstance) {
       where: {
         conversationId: id,
         isDeleted: false,
-        ...(before && { createdAt: { lt: new Date(before) } }),
+        ...((before || member?.clearedAt) && {
+          createdAt: {
+            ...(before && { lt: new Date(before) }),
+            ...(member?.clearedAt && { gt: member.clearedAt }),
+          },
+        }),
       },
       include: {
         sender: { select: { id: true, profile: { select: { username: true, displayName: true, avatarUrl: true } } } },
@@ -1011,8 +1028,8 @@ export default async function chatRoutes(app: FastifyInstance) {
     // Broadcast à la conversation
     broadcastToConversation(app, conversationId, { type: 'new_message', message }, sub)
 
-    // Notifier les membres hors ligne
-    const offlineMembers = conversation.members.filter((m) => m.userId !== sub)
+    // Notifier les membres hors ligne (sauf discussion mise en sourdine)
+    const offlineMembers = conversation.members.filter((m) => m.userId !== sub && !isMutedNow(m.mutedUntil))
     if (offlineMembers.length > 0) {
       const groupName = conversation.name || 'Discussion'
       const senderName = message.sender.profile?.displayName || "Quelqu'un"
@@ -1373,6 +1390,54 @@ export default async function chatRoutes(app: FastifyInstance) {
   })
 
   // Mute/unmute a conversation
+  // « Effacer la discussion » : vide l'historique POUR MOI uniquement (les autres membres gardent tout)
+  app.post('/conversations/:id/clear', async (req, reply) => {
+    const { sub } = req.user as { sub: string }
+    const { id } = req.params as { id: string }
+    const member = await app.prisma.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId: id, userId: sub } },
+      select: { id: true },
+    })
+    if (!member) return reply.code(403).send({ error: 'Not a member' })
+    const now = new Date()
+    await app.prisma.conversationMember.update({
+      where: { id: member.id },
+      // Messages effacés = plus de non-lus
+      data: { clearedAt: now, lastReadAt: now },
+    })
+    return reply.send({ success: true, clearedAt: now })
+  })
+
+  // Rechercher dans la discussion (textes et légendes de photos), messages visibles par moi uniquement
+  app.get('/conversations/:id/messages/search', async (req, reply) => {
+    const { sub } = req.user as { sub: string }
+    const { id } = req.params as { id: string }
+    const q = String((req.query as { q?: string }).q ?? '').trim()
+    if (q.length < 2 || q.length > 100) return reply.send({ data: [] })
+    const member = await app.prisma.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId: id, userId: sub } },
+      select: { clearedAt: true },
+    })
+    if (!member) return reply.code(403).send({ error: 'Not a member' })
+    const results = await app.prisma.message.findMany({
+      where: {
+        conversationId: id,
+        isDeleted: false,
+        type: { in: ['TEXT', 'IMAGE'] },
+        content: { contains: q, mode: 'insensitive' },
+        NOT: { content: { startsWith: 'http' } }, // URL de fichier, pas une légende
+        ...(member.clearedAt && { createdAt: { gt: member.clearedAt } }),
+      },
+      select: {
+        id: true, content: true, type: true, createdAt: true, senderId: true,
+        sender: { select: { profile: { select: { displayName: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    })
+    return reply.send({ data: results })
+  })
+
   app.post('/conversations/:id/mute', async (req, reply) => {
     const { sub } = req.user as { sub: string }
     const { id } = req.params as { id: string }

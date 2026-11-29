@@ -64,8 +64,8 @@ export const usersApi = {
     return data
   },
 
-  reportUser: async (userId: string, reason: string) => {
-    const { data } = await apiClient.post(`/users/${userId}/report`, { reason })
+  reportUser: async (userId: string, reason: string, description?: string) => {
+    const { data } = await apiClient.post(`/users/${userId}/report`, { reason, ...(description ? { description } : {}) })
     return data
   },
 

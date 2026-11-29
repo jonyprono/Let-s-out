@@ -109,6 +109,15 @@ export interface Message {
   } | null
 }
 
+export interface MessageSearchResult {
+  id: string
+  content: string | null
+  type: string
+  createdAt: string
+  senderId: string
+  sender?: { profile?: { displayName: string } | null }
+}
+
 export const chatApi = {
   getPresence: async (id: string): Promise<{ onlineCount: number; isOtherOnline: boolean; totalMembers: number }> => {
     const { data } = await apiClient.get(`/chat/conversations/${id}/presence`)
@@ -130,11 +139,23 @@ export const chatApi = {
     return data
   },
 
-  getMessages: async (conversationId: string, limit = 30): Promise<Message[]> => {
+  /** `before` : messages antérieurs à cette date (pages plus anciennes de l'historique). */
+  getMessages: async (conversationId: string, limit = 30, before?: string): Promise<Message[]> => {
     const { data } = await apiClient.get(`/chat/conversations/${conversationId}/messages`, {
-      params: { limit },
+      params: { limit, ...(before ? { before } : {}) },
     })
     return data.data
+  },
+
+  /** Recherche dans la discussion (textes et légendes), du plus récent au plus ancien. */
+  searchMessages: async (conversationId: string, q: string): Promise<MessageSearchResult[]> => {
+    const { data } = await apiClient.get<{ data: MessageSearchResult[] }>(`/chat/conversations/${conversationId}/messages/search`, { params: { q } })
+    return data.data
+  },
+
+  /** « Effacer la discussion » : historique vidé pour moi uniquement. */
+  clearConversation: async (conversationId: string): Promise<void> => {
+    await apiClient.post(`/chat/conversations/${conversationId}/clear`)
   },
 
   /** Envoi d'un média ; `onProgress` reçoit le pourcentage envoyé (0–100). */

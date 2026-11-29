@@ -1908,7 +1908,10 @@
     "playVideo": "Play the video",
     "pauseVideo": "Pause the video",
     "seekVideo": "Video position",
-    "fullscreenVideo": "Full screen"
+    "fullscreenVideo": "Full screen",
+    "scrollToBottom": "Go to latest messages",
+    "newMessagesAria_one": "{{count}} new message",
+    "newMessagesAria_other": "{{count}} new messages"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "An error has occurred",
@@ -3099,5 +3102,37 @@
         "GOLD": "(NGOs, humanitarian organizations, official institutions)"
       }
     }
+  },
+  "chatOptions": {
+    "menu": "Chat options",
+    "mute": "Mute",
+    "muteDesc": "Stop receiving notifications for this chat.",
+    "unmute": "Unmute notifications",
+    "unmuteDesc": "Receive notifications for this chat again.",
+    "block": "Block {{name}}",
+    "blockDesc": "This person will no longer be able to message you.",
+    "unblock": "Unblock {{name}}",
+    "unblockDesc": "You will be able to exchange messages again.",
+    "confirmBlockTitle": "Block {{name}}?",
+    "confirmBlockDesc": "This person will no longer be able to send you messages and your friendship will be removed. You can unblock them at any time.",
+    "confirmBlockCta": "Block",
+    "cancel": "Cancel",
+    "muted": "Chat muted",
+    "unmuted": "Notifications turned back on",
+    "error": "Something went wrong. Please try again.",
+    "search": "Search in chat",
+    "searchPlaceholder": "Search…",
+    "searchHint": "Type at least 2 characters to search the messages.",
+    "searchEmpty": "No message contains “{{q}}”.",
+    "closeSearch": "Close search",
+    "loadingOlder": "Looking for the message in the history…",
+    "report": "Report {{name}}",
+    "reportDesc": "Our moderation team will review this report.",
+    "clear": "Clear chat",
+    "clearDesc": "Deletes all messages in this chat for you only.",
+    "confirmClearTitle": "Clear this chat?",
+    "confirmClearDesc": "All messages will be deleted on your side only. {{name}} will keep the chat.",
+    "confirmClearCta": "Clear",
+    "cleared": "Chat cleared"
   }
 }

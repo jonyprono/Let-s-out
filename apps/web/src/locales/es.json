@@ -1909,7 +1909,10 @@
     "playVideo": "Reproducir el vídeo",
     "pauseVideo": "Pausar el vídeo",
     "seekVideo": "Posición en el vídeo",
-    "fullscreenVideo": "Pantalla completa"
+    "fullscreenVideo": "Pantalla completa",
+    "scrollToBottom": "Ir a los últimos mensajes",
+    "newMessagesAria_one": "{{count}} mensaje nuevo",
+    "newMessagesAria_other": "{{count}} mensajes nuevos"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Se ha producido un error",
@@ -3103,5 +3106,37 @@
         "GOLD": "(ONG, organizaciones humanitarias, instituciones oficiales)"
       }
     }
+  },
+  "chatOptions": {
+    "menu": "Opciones del chat",
+    "mute": "Silenciar",
+    "muteDesc": "Dejar de recibir notificaciones de este chat.",
+    "unmute": "Reactivar las notificaciones",
+    "unmuteDesc": "Volver a recibir notificaciones de este chat.",
+    "block": "Bloquear a {{name}}",
+    "blockDesc": "Esta persona ya no podrá escribirte.",
+    "unblock": "Desbloquear a {{name}}",
+    "unblockDesc": "Podréis volver a intercambiar mensajes.",
+    "confirmBlockTitle": "¿Bloquear a {{name}}?",
+    "confirmBlockDesc": "Esta persona ya no podrá enviarte mensajes y se eliminará vuestra amistad. Puedes desbloquearla en cualquier momento.",
+    "confirmBlockCta": "Bloquear",
+    "cancel": "Cancelar",
+    "muted": "Chat silenciado",
+    "unmuted": "Notificaciones reactivadas",
+    "error": "Se ha producido un error. Inténtalo de nuevo.",
+    "search": "Buscar en el chat",
+    "searchPlaceholder": "Buscar…",
+    "searchHint": "Escribe al menos 2 caracteres para buscar en los mensajes.",
+    "searchEmpty": "Ningún mensaje contiene «{{q}}».",
+    "closeSearch": "Cerrar la búsqueda",
+    "loadingOlder": "Buscando el mensaje en el historial…",
+    "report": "Denunciar a {{name}}",
+    "reportDesc": "Nuestro equipo de moderación revisará esta denuncia.",
+    "clear": "Vaciar el chat",
+    "clearDesc": "Elimina todos los mensajes de este chat solo para ti.",
+    "confirmClearTitle": "¿Vaciar el chat?",
+    "confirmClearDesc": "Todos los mensajes se eliminarán solo para ti. {{name}} conservará el chat.",
+    "confirmClearCta": "Vaciar",
+    "cleared": "Chat vaciado"
   }
 }

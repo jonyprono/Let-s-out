@@ -1909,7 +1909,10 @@
     "playVideo": "Lire la vidéo",
     "pauseVideo": "Mettre la vidéo en pause",
     "seekVideo": "Position dans la vidéo",
-    "fullscreenVideo": "Plein écran"
+    "fullscreenVideo": "Plein écran",
+    "scrollToBottom": "Aller aux derniers messages",
+    "newMessagesAria_one": "{{count}} nouveau message",
+    "newMessagesAria_other": "{{count}} nouveaux messages"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Une erreur est survenue",
@@ -3103,5 +3106,37 @@
         "GOLD": "(ONG, organisations humanitaires, institutions officielles)"
       }
     }
+  },
+  "chatOptions": {
+    "menu": "Options de la discussion",
+    "mute": "Mettre en sourdine",
+    "muteDesc": "Ne plus recevoir de notifications pour cette discussion.",
+    "unmute": "Réactiver les notifications",
+    "unmuteDesc": "Recevoir à nouveau les notifications de cette discussion.",
+    "block": "Bloquer {{name}}",
+    "blockDesc": "Cette personne ne pourra plus vous écrire.",
+    "unblock": "Débloquer {{name}}",
+    "unblockDesc": "Vous pourrez à nouveau échanger des messages.",
+    "confirmBlockTitle": "Bloquer {{name}} ?",
+    "confirmBlockDesc": "Cette personne ne pourra plus vous envoyer de messages et votre lien d'amitié sera retiré. Vous pourrez la débloquer à tout moment.",
+    "confirmBlockCta": "Bloquer",
+    "cancel": "Annuler",
+    "muted": "Discussion mise en sourdine",
+    "unmuted": "Notifications réactivées",
+    "error": "Une erreur est survenue. Réessayez.",
+    "search": "Rechercher dans la discussion",
+    "searchPlaceholder": "Rechercher…",
+    "searchHint": "Saisissez au moins 2 caractères pour rechercher dans les messages.",
+    "searchEmpty": "Aucun message ne contient « {{q}} ».",
+    "closeSearch": "Fermer la recherche",
+    "loadingOlder": "Recherche du message dans l'historique…",
+    "report": "Signaler {{name}}",
+    "reportDesc": "Notre équipe de modération examinera ce signalement.",
+    "clear": "Effacer la discussion",
+    "clearDesc": "Supprime tous les messages de cette discussion pour vous uniquement.",
+    "confirmClearTitle": "Effacer la discussion ?",
+    "confirmClearDesc": "Tous les messages seront supprimés de votre côté uniquement. {{name}} conservera la discussion.",
+    "confirmClearCta": "Effacer",
+    "cleared": "Discussion effacée"
   }
 }

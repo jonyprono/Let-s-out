@@ -1112,7 +1112,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     const { sub } = req.user as { sub: string }
     const bodySchema = z.object({
       reason: z.enum(['SPAM', 'INAPPROPRIATE', 'FAKE', 'HARASSMENT', 'SCAM', 'HATE_SPEECH', 'OTHER']),
-      description: z.string().optional()
+      description: z.string().max(500).optional()
     })
     
     const parsed = bodySchema.safeParse(req.body)
