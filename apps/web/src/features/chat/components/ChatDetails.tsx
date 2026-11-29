@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, useMotionValue, useTransform, animate } from 'motion/react'
 import { useParams, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,6 +32,14 @@ import { dateLocale } from '@/lib/locale'
 import { useTranslation } from 'react-i18next'
 import { setActiveConversation } from '@/lib/active-conversation'
 import { clearDeliveredNotifications } from '@/lib/notification-tray'
+import type { Message } from '@/features/chat/api'
+import {
+  mediaKindOf, validateMediaFile, prepareImageForUpload, uploadErrorKey, playableAudioUrl, videoPosterUrl,
+  type MediaKind,
+} from '@/features/chat/media-upload'
+
+/** Message affiché localement pendant l'envoi d'une photo / vidéo (pas encore en base). */
+type UploadingMessage = Message & { _optimistic: true; _uploadProgress: number }
 // Swipe to reply row component — must be top-level for React hooks
 interface SwipeReplyRowProps {
   msgId: string
@@ -126,99 +135,102 @@ function pauseAllMedia(except?: HTMLMediaElement | null) {
   })
 }
 
-/**
- * Durée d'un vocal dont le fichier ne l'annonce pas (WebM enregistré par MediaRecorder → « Infinity »).
- * Le fichier est décodé à part (Web Audio) : le lecteur <audio> n'est jamais déplacé, la lecture reste intacte.
- */
-async function decodeAudioDuration(src: string): Promise<number | null> {
-  try {
-    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext
-    if (!Ctx) return null
-    const buf = await (await fetch(src)).arrayBuffer()
-    const ctx = new Ctx()
-    try {
-      const decoded: AudioBuffer = await new Promise((resolve, reject) => {
-        const r = ctx.decodeAudioData(buf, resolve, reject)
-        if (r && typeof r.then === 'function') r.then(resolve, reject)
-      })
-      return Number.isFinite(decoded.duration) ? decoded.duration : null
-    } finally {
-      ctx.close?.().catch?.(() => {})
-    }
-  } catch {
-    return null
-  }
+const formatMediaTime = (secs: number) => {
+  if (!secs || !Number.isFinite(secs)) return '0:00'
+  const m = Math.floor(secs / 60)
+  const s = Math.floor(secs % 60)
+  return `${m}:${s.toString().padStart(2, '0')}`
 }
 
+type AudioStatus = 'idle' | 'loading' | 'playing' | 'paused'
+
+/**
+ * Note vocale.
+ * - Lecture directe du fichier (aucun AudioContext : sur iPhone, un AudioContext faisait passer la
+ *   session audio en mode « ambiant », d'où un 1er lancement muet en mode silencieux).
+ * - Vocaux WebM (Android) lus en MP3 converti par Cloudinary : durée connue et lisibles sur iPhone.
+ * - Le décompte n'avance que quand le son sort vraiment (événement « playing »).
+ */
 function AudioMessage({ src }: { src: string }) {
-  const [isPlaying, setIsPlaying] = useState(false)
+  const { t } = useTranslation()
+  const playSrc = playableAudioUrl(src)
+  const [status, setStatus] = useState<AudioStatus>('idle')
   const [progress, setProgress] = useState(0)
   const [duration, setDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
   const waveformRef = useRef<HTMLDivElement>(null)
-  const durationRef = useRef(0)
-  durationRef.current = duration
-
-  /** Durée connue : celle du lecteur si fiable, sinon celle obtenue par décodage. */
-  const totalDuration = () => {
-    const d = audioRef.current?.duration
-    return d && Number.isFinite(d) ? d : durationRef.current
-  }
 
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    let cancelled = false
     const applyDuration = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration)
     }
-    const handleLoaded = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        setDuration(audio.duration)
-      } else {
-        decodeAudioDuration(src).then((d) => { if (!cancelled && d) setDuration(d) })
-      }
-    }
     const updateProgress = () => {
-      const total = totalDuration()
+      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0
       setCurrentTime(audio.currentTime)
       setProgress(total > 0 ? Math.min(100, (audio.currentTime / total) * 100) : 0)
     }
-    // Un seul vocal à la fois : démarrer celui-ci met les autres en pause
-    const handlePlay = () => { pauseAllMedia(audio); setIsPlaying(true) }
-    const handlePause = () => setIsPlaying(false)
-    const handleEnd = () => { setIsPlaying(false); setProgress(0); setCurrentTime(0) }
+    // Un seul son à la fois : quand celui-ci joue réellement, les autres médias s'arrêtent
+    const handlePlaying = () => { pauseAllMedia(audio); setStatus('playing') }
+    const handleWaiting = () => { if (!audio.paused) setStatus('loading') }
+    const handlePause = () => setStatus((s) => (s === 'idle' ? s : 'paused'))
+    const handleEnd = () => { setStatus('idle'); setProgress(0); setCurrentTime(0) }
+    const handleError = () => setStatus('idle')
 
-    audio.addEventListener('loadedmetadata', handleLoaded)
+    audio.addEventListener('loadedmetadata', applyDuration)
     audio.addEventListener('durationchange', applyDuration)
     audio.addEventListener('timeupdate', updateProgress)
-    audio.addEventListener('play', handlePlay)
+    audio.addEventListener('playing', handlePlaying)
+    audio.addEventListener('waiting', handleWaiting)
     audio.addEventListener('pause', handlePause)
     audio.addEventListener('ended', handleEnd)
+    audio.addEventListener('error', handleError)
     return () => {
-      cancelled = true
-      audio.removeEventListener('loadedmetadata', handleLoaded)
+      audio.removeEventListener('loadedmetadata', applyDuration)
       audio.removeEventListener('durationchange', applyDuration)
       audio.removeEventListener('timeupdate', updateProgress)
-      audio.removeEventListener('play', handlePlay)
+      audio.removeEventListener('playing', handlePlaying)
+      audio.removeEventListener('waiting', handleWaiting)
       audio.removeEventListener('pause', handlePause)
       audio.removeEventListener('ended', handleEnd)
+      audio.removeEventListener('error', handleError)
     }
-  }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [playSrc])
+
+  const startPlayback = async (audio: HTMLAudioElement, retried = false): Promise<void> => {
+    try {
+      await audio.play()
+    } catch (err) {
+      const name = (err as { name?: string } | null)?.name
+      // Lecture interrompue pendant le chargement : on recharge une fois puis on relance
+      if (!retried && name !== 'NotAllowedError') {
+        audio.load()
+        return startPlayback(audio, true)
+      }
+      setStatus('idle')
+      toast.error(t('chatDetails.audioPlayError'))
+    }
+  }
 
   const togglePlay = () => {
     const audio = audioRef.current
     if (!audio) return
-    if (audio.paused) audio.play().catch(() => setIsPlaying(false))
-    else audio.pause()
+    if (!audio.paused) { audio.pause(); return }
+    pauseAllMedia(audio)
+    audio.muted = false
+    audio.volume = 1
+    setStatus('loading')
+    // play() appelé directement dans le geste de l'utilisateur (exigence iOS / Android)
+    void startPlayback(audio)
   }
 
   /** Avancer / reculer : position du doigt sur l'onde → moment du vocal. */
   const seekFromPointer = (clientX: number) => {
     const audio = audioRef.current
     const el = waveformRef.current
-    const total = totalDuration()
+    const total = audio && Number.isFinite(audio.duration) ? audio.duration : duration
     if (!audio || !el || !(total > 0)) return
     const rect = el.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
@@ -227,19 +239,22 @@ function AudioMessage({ src }: { src: string }) {
     setProgress(ratio * 100)
   }
 
-  const formatTime = (secs: number) => {
-    if (!secs || !Number.isFinite(secs)) return '0:00'
-    const m = Math.floor(secs / 60)
-    const s = Math.floor(secs % 60)
-    return `${m}:${s.toString().padStart(2, '0')}`
-  }
-
-  const waveformHeights = [4, 7, 12, 5, 14, 16, 11, 6, 9, 15, 18, 11, 7, 13, 16, 10, 5, 9, 4, 7, 10, 6];
+  const waveformHeights = [4, 7, 12, 5, 14, 16, 11, 6, 9, 15, 18, 11, 7, 13, 16, 10, 5, 9, 4, 7, 10, 6]
+  const isPlaying = status === 'playing'
 
   return (
     <div className="flex flex-row items-center gap-[10px] w-full">
-      <button onClick={togglePlay} className="flex items-center justify-center active:scale-95 transition-transform flex-shrink-0 text-[#8D8D8D]">
-        {isPlaying ? <span className="w-3.5 h-3.5 bg-current rounded-sm" /> : <Play className="w-[20px] h-[20px] text-current fill-current" />}
+      <button
+        type="button"
+        onClick={togglePlay}
+        aria-label={isPlaying ? t('chatDetails.pauseAudio') : t('chatDetails.playAudio')}
+        className="flex items-center justify-center active:scale-95 transition-transform flex-shrink-0 text-[#8D8D8D] w-5 h-5"
+      >
+        {status === 'loading'
+          ? <span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" />
+          : isPlaying
+            ? <span className="w-3.5 h-3.5 bg-current rounded-sm" />
+            : <Play className="w-[20px] h-[20px] text-current fill-current" />}
       </button>
 
       {/* Onde : partie lue en orange, reste en gris ; appuyer / glisser pour avancer ou reculer */}
@@ -268,69 +283,103 @@ function AudioMessage({ src }: { src: string }) {
         })}
       </div>
 
-      {/* Lecture : temps écoulé (0:01, 0:02…) ; pause / fin : durée totale */}
+      {/* Lecture : temps écoulé ; sinon durée totale */}
       <span className="text-[12px] font-medium text-[#1B1818] tabular-nums min-w-[30px] text-right">
-        {formatTime(isPlaying ? currentTime : duration)}
+        {formatMediaTime(isPlaying ? currentTime : duration)}
       </span>
-      <audio ref={audioRef} src={src} className="hidden" preload="metadata" />
+      <audio ref={audioRef} src={playSrc} className="hidden" preload="metadata" />
     </div>
   )
 }
 
-function VideoMessage({ src }: { src: string, isMe: boolean }) {
+/**
+ * Vidéo dans une bulle : aperçu non rogné (ratio conservé), durée affichée, lecture en plein écran
+ * avec les contrôles natifs (lecture / pause, barre de progression, temps, plein écran).
+ * Le plein écran est rendu dans document.body : la bulle a une transformation CSS qui « piégeait »
+ * l'élément `fixed` (vidéo rognée, il fallait faire défiler pour en voir le bas).
+ */
+function VideoMessage({ src, uploadProgress }: { src: string; uploadProgress?: number }) {
   const { t } = useTranslation()
   const [isFullscreen, setIsFullscreen] = useState(false)
-  
+  const [duration, setDuration] = useState(0)
+  const poster = videoPosterUrl(src)
+  const isUploading = uploadProgress !== undefined
+
+  useEffect(() => {
+    if (!isFullscreen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsFullscreen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isFullscreen])
+
   return (
     <>
-      <div 
-        className="relative bg-black cursor-pointer overflow-hidden group" 
-        onClick={(e) => { e.stopPropagation(); setIsFullscreen(true); }}
+      <div
+        className="relative w-64 max-w-full bg-black rounded-lg overflow-hidden cursor-pointer"
+        onClick={(e) => { e.stopPropagation(); if (!isUploading) setIsFullscreen(true) }}
       >
-        <video 
-          src={`${src}#t=0.001`} 
-          className="w-full object-cover opacity-90 transition-opacity group-hover:opacity-100" 
-          style={{ maxHeight: '250px' }} 
-          preload="metadata" 
-          poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-          controls={false}
+        <video
+          // Sans image d'aperçu : #t=0.001 fait afficher la 1re image de la vidéo
+          src={poster ? src : `${src}#t=0.001`}
+          poster={poster}
+          className="block w-full max-h-[320px] object-contain"
+          preload="metadata"
+          muted
           playsInline
           disablePictureInPicture
-          webkit-playsinline="true"
-          x5-playsinline="true"
+          controls={false}
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration
+            if (Number.isFinite(d)) setDuration(d)
+          }}
         />
-        <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-          <div className="w-12 h-12 rounded-full bg-white dark:bg-[#1A1A1A]/90 backdrop-blur-sm flex items-center justify-center shadow-xl">
-            <Play className="w-5 h-5 text-gray-900 dark:text-white ml-1 fill-gray-900" />
-          </div>
+        <div className="absolute inset-0 flex items-center justify-center">
+          {isUploading ? (
+            <div className="flex flex-col items-center gap-1.5 rounded-xl bg-black/55 px-3 py-2">
+              <span className="w-6 h-6 rounded-full border-2 border-white border-t-transparent animate-spin" />
+              <span className="text-[11px] font-semibold text-white tabular-nums">{uploadProgress}%</span>
+            </div>
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center shadow-lg">
+              <Play className="w-5 h-5 text-white fill-white ml-0.5" />
+            </div>
+          )}
         </div>
+        {duration > 0 && !isUploading && (
+          <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white tabular-nums">
+            {formatMediaTime(duration)}
+          </span>
+        )}
       </div>
-      
-      {isFullscreen && (
-        <div 
-          className="fixed inset-0 z-[200] bg-black/95 backdrop-blur-xl flex flex-col animate-in fade-in duration-200"
+
+      {isFullscreen && createPortal(
+        <div
+          className="fixed inset-0 z-[300] bg-black flex flex-col animate-in fade-in duration-200"
           onClick={(e) => e.stopPropagation()}
         >
-           <div className="flex justify-between items-center p-4 pt-safe-4 absolute top-0 left-0 right-0 z-10 bg-gradient-to-b from-black/60 to-transparent">
-             <span className="text-white/80 text-sm font-medium"><span>{t('chatDetails.video')}</span></span>
-             <button onClick={() => setIsFullscreen(false)} className="w-10 h-10 rounded-full bg-white dark:bg-[#1A1A1A]/20 flex items-center justify-center text-white backdrop-blur-md active:scale-95 transition-transform">
-               <X className="w-6 h-6" />
-             </button>
-           </div>
-           <div className="flex-1 flex items-center justify-center pt-safe-top pb-safe-bottom">
-             <video 
-               src={src} 
-               poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-               controls={false} 
-               autoPlay 
-               playsInline 
-               disablePictureInPicture 
-               webkit-playsinline="true" 
-               x5-playsinline="true" 
-               className="w-full h-full object-contain max-h-[100dvh]" 
-             />
-           </div>
-        </div>
+          <div className="flex justify-end items-center px-4 pt-safe-4 pt-4 pb-2 shrink-0">
+            <button
+              type="button"
+              aria-label={t('chatDetails.closeVideo')}
+              onClick={() => setIsFullscreen(false)}
+              className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center text-white active:scale-95 transition-transform"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center px-2 pb-safe-4 pb-4">
+            <video
+              src={src}
+              poster={poster}
+              controls
+              autoPlay
+              playsInline
+              onPlay={(e) => pauseAllMedia(e.currentTarget)}
+              className="max-w-full max-h-full object-contain"
+            />
+          </div>
+        </div>,
+        document.body,
       )}
     </>
   )
@@ -367,7 +416,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   const { user } = useAuthStore()
   const { sendTyping, sendRead } = useChatSocket()
 
-  const { data: messages = [], isLoading } = useConversationMessages(id!)
+  const { data: messages = [], isLoading, refetch: refetchMessages } = useConversationMessages(id!)
   const { data: conversation } = useConversation(id!)
   const { data: event } = useQuery({
     queryKey: ['events', conversation?.eventId],
@@ -442,7 +491,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   const replyToMsgRef = useRef(replyToMsg)
   replyToMsgRef.current = replyToMsg
   // Pending file with optional caption (image + text)
-  const [pendingFile, setPendingFile] = useState<{ file: File; localUrl: string } | null>(null)
+  const [pendingFile, setPendingFile] = useState<{ file: File; localUrl: string; kind: MediaKind } | null>(null)
   const [localDeletedMessages, setLocalDeletedMessagesState] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(`deleted-messages-${id}`)
@@ -490,6 +539,27 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       container.scrollTop = 0
     }
   }, [])
+
+  // Discussion toujours à jour : à l'ouverture (y compris depuis une notification), au retour sur l'app
+  // et au tap sur une notification de cette discussion alors qu'elle est déjà affichée.
+  // cancelRefetch: false → réutilise un chargement déjà en cours au lieu d'en relancer un.
+  useEffect(() => {
+    if (!id) return
+    const refresh = () => {
+      refetchMessages({ cancelRefetch: false }).then(() => scrollToBottom(false)).catch(() => {})
+    }
+    refresh()
+    const onVisible = () => { if (!document.hidden) refresh() }
+    const onNotificationTap = (e: Event) => {
+      if ((e as CustomEvent<{ conversationId?: string }>).detail?.conversationId === id) refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('chat:refresh', onNotificationTap)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('chat:refresh', onNotificationTap)
+    }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Toucher une citation : défilement jusqu'au message d'origine + surbrillance (comme WhatsApp). */
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null)
@@ -577,78 +647,84 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     scrollToBottomAfterSend()
   }
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
+    event.target.value = '' // même fichier re-sélectionnable
     if (!file || !id) return
-    
-    const isVideo = file.type.startsWith('video/')
-    const isImage = file.type.startsWith('image/')
-    
-    // For images: show preview with optional caption input
-    if (isImage) {
-      const localUrl = URL.createObjectURL(file)
-      setPendingFile({ file, localUrl })
-      if (fileInputRef.current) fileInputRef.current.value = ''
-      return
-    }
-    
-    const msgType = isVideo ? 'VIDEO' : 'FILE'
-    const currentReply = replyToMsg
-    setReplyToMsg(null)
-
-    try {
-      if (Capacitor.isNativePlatform()) {
-        await saveFileLocally(file, file.name)
-      }
-      const url = await chatApi.uploadMedia(file)
-      const payload: any = {
-        content: url,
-        type: msgType,
-        ...(currentReply ? {
-          replyToId: currentReply.id,
-          _replyTo: { id: currentReply.id, content: currentReply.content, type: currentReply.type, sender: { profile: { displayName: currentReply.senderName } } }
-        } : {})
-      }
-      sendMsg(payload)
-      scrollToBottomAfterSend()
-    } catch {
-      toast.error(t('chatDetails.erreurLorsDeLEnvoi'))
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = ''
-    }
+    const kind = mediaKindOf(file)
+    if (!kind) { toast.error(t('chatDetails.upload.unsupported')); return }
+    const invalid = validateMediaFile(file, kind)
+    if (invalid) { toast.error(t(invalid)); return }
+    // Aperçu avant envoi (photo avec légende, vidéo lisible)
+    setPendingFile({ file, localUrl: URL.createObjectURL(file), kind })
   }
 
-  // Send pending image with optional caption
+  const closePendingFile = () => {
+    if (pendingFile) URL.revokeObjectURL(pendingFile.localUrl)
+    setPendingFile(null)
+  }
+
+  // Envoi de la photo / vidéo en attente : bulle immédiate avec progression, puis message réel
   const handleSendPendingFile = async (caption?: string) => {
     if (!pendingFile || !id) return
-    const { file } = pendingFile
-    const msgType = 'IMAGE'
-    const currentReply = replyToMsg
+    const { file, localUrl, kind } = pendingFile
+    const currentReply = replyToMsgRef.current
+    const captionText = kind === 'IMAGE' ? caption?.trim() || undefined : undefined
+    const messagesKey = ['chat', 'messages', id]
+    const tempId = `uploading-${Date.now()}`
+    const replyTo = currentReply
+      ? { id: currentReply.id, content: currentReply.content, type: currentReply.type, sender: { profile: { displayName: currentReply.senderName, avatarUrl: null } } }
+      : null
 
     setPendingFile(null)
     setReplyToMsg(null)
+
+    const uploading: UploadingMessage = {
+      id: tempId,
+      type: kind,
+      content: captionText ?? localUrl,
+      mediaUrl: localUrl,
+      senderId: user?.id ?? '',
+      conversationId: id,
+      createdAt: new Date().toISOString(),
+      isDeleted: false,
+      reactions: [],
+      replyToId: currentReply?.id ?? null,
+      replyTo,
+      _optimistic: true,
+      _uploadProgress: 0,
+    }
+    qc.setQueryData<Message[]>(messagesKey, (old) => [uploading, ...(old ?? [])])
     scrollToBottomAfterSend()
 
-    // Show local blob preview immediately via the optimistic message in useSendMessage
+    const setProgress = (percent: number) => {
+      qc.setQueryData<Message[]>(messagesKey, (old) =>
+        old?.map((m) => (m.id === tempId ? { ...m, _uploadProgress: percent } : m)))
+    }
+    const removeUploading = () => {
+      qc.setQueryData<Message[]>(messagesKey, (old) => old?.filter((m) => m.id !== tempId))
+    }
+
     try {
-      if (Capacitor.isNativePlatform()) {
-        await saveFileLocally(file, file.name)
-      }
-      const url = await chatApi.uploadMedia(file)
-      const payload: any = {
-        content: caption?.trim() || url,
-        mediaUrl: url,
-        type: msgType,
-        ...(caption?.trim() ? { caption: caption.trim() } : {}),
-        ...(currentReply ? {
-          replyToId: currentReply.id,
-          _replyTo: { id: currentReply.id, content: currentReply.content, type: currentReply.type, sender: { profile: { displayName: currentReply.senderName } } }
-        } : {})
-      }
-      sendMsg(payload)
+      const toSend = kind === 'IMAGE' ? await prepareImageForUpload(file) : file
+      const url = await chatApi.uploadMedia(toSend, setProgress)
+      removeUploading()
+      sendMsg({
+        // Même format qu'avant : image = légende + mediaUrl ; vidéo = URL en contenu
+        content: kind === 'IMAGE' ? (captionText ?? url) : url,
+        ...(kind === 'IMAGE' ? { mediaUrl: url } : {}),
+        type: kind,
+        ...(captionText ? { caption: captionText } : {}),
+        ...(currentReply ? { replyToId: currentReply.id, _replyTo: replyTo as unknown as Message } : {}),
+      })
       scrollToBottomAfterSend()
-    } catch {
-      toast.error(t('chatDetails.erreurLorsDeLEnvoi2'))
+      // Copie locale (galerie de l'app) : après l'envoi et sans le bloquer
+      void saveFileLocally(file, file.name)
+    } catch (err) {
+      removeUploading()
+      toast.error(t(uploadErrorKey(err, kind)))
+    } finally {
+      URL.revokeObjectURL(localUrl)
     }
   }
 
@@ -1202,6 +1278,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     onImageClick={() => setFullscreenImage((msg.mediaUrl || msg.content) ?? null)}
                     content={!isMedia && !msg.isDeleted && msg.type !== 'POLL' ? (msg.content ?? undefined) : (msg.mediaUrl ? (msg.content ?? undefined) : undefined)}
                     bubbleClassName={msg.type === 'POLL' && msg.poll ? 'p-0 bg-transparent border-0 shadow-none' : undefined}
+                    uploadProgress={msg._uploadProgress}
                     onReplyClick={msg.replyTo?.id ? () => jumpToMessage(msg.replyTo!.id) : undefined}
                     replyTo={msg.replyTo ? {
                       senderName: msg.replyTo.sender?.profile?.displayName ?? t('chatDetails.quelquUn'),
@@ -1249,7 +1326,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                       )
                     ) : isVideo && (msg.mediaUrl || msg.content) ? (
                       <div className="relative">
-                        <VideoMessage src={(msg.mediaUrl || msg.content) as string} isMe={isMe} />
+                        <VideoMessage src={(msg.mediaUrl || msg.content) as string} uploadProgress={msg._uploadProgress} />
                         <div className="absolute bottom-2 right-2 bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-full">
                           <div className="flex items-center gap-1 justify-end">
                             <span className="text-[9px] font-medium text-white">
@@ -1598,27 +1675,39 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
           {/* Header */}
           <div className="flex items-center justify-between px-4 pt-safe-4 pt-4 pb-3">
             <button
-              onClick={() => setPendingFile(null)}
+              onClick={closePendingFile}
+              aria-label={t('chatDetails.closeVideo')}
               className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition-transform"
             >
               <X className="w-5 h-5 text-white" />
             </button>
-            <span className="text-white font-semibold text-[15px]"><span>{t('chatDetails.envoyerUneImage')}</span></span>
+            <span className="text-white font-semibold text-[15px]">
+              <span>{pendingFile.kind === 'VIDEO' ? t('chatDetails.upload.sendVideo') : t('chatDetails.envoyerUneImage')}</span>
+            </span>
             <div className="w-10" />
           </div>
 
           {/* Preview */}
           <div className="flex-1 flex items-center justify-center px-4 overflow-hidden">
-            <img
-              src={pendingFile.localUrl}
-              alt={t('chatDetails.apercu')}
-              className="max-w-full max-h-full rounded-2xl object-contain shadow-xl"
-            />
+            {pendingFile.kind === 'VIDEO' ? (
+              <video
+                src={pendingFile.localUrl}
+                controls
+                playsInline
+                className="max-w-full max-h-full rounded-2xl object-contain shadow-xl bg-black"
+              />
+            ) : (
+              <img
+                src={pendingFile.localUrl}
+                alt={t('chatDetails.apercu')}
+                className="max-w-full max-h-full rounded-2xl object-contain shadow-xl"
+              />
+            )}
           </div>
 
           {/* Caption input + send */}
           <div className="px-4 pb-safe-4 pb-4 pt-3 flex items-end gap-3">
-            <div className="flex-1 flex items-center gap-2 min-h-[48px] bg-white/10 backdrop-blur-md rounded-3xl px-4 border border-white/20 focus-within:border-[#FF7A00]/60">
+            <div className={`flex-1 flex items-center gap-2 min-h-[48px] bg-white/10 backdrop-blur-md rounded-3xl px-4 border border-white/20 focus-within:border-[#FF7A00]/60 ${pendingFile.kind === 'VIDEO' ? 'invisible' : ''}`}>
               <textarea
                 rows={1}
                 autoFocus

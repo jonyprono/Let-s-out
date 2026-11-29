@@ -1892,7 +1892,20 @@
     "vousNePouvezPasRepondre": "No puedes responder a esta conversación",
     "lieuNonPrecise": "Lugar sin especificar",
     "voiceNote": "🎤 Mensaje de voz",
-    "quotedNotLoaded": "Este mensaje es demasiado antiguo para mostrarse aquí."
+    "quotedNotLoaded": "Este mensaje es demasiado antiguo para mostrarse aquí.",
+    "upload": {
+      "videoTooLarge": "Vídeo demasiado grande (100 MB como máximo).",
+      "imageTooLarge": "Foto demasiado grande o con una resolución demasiado alta.",
+      "unsupported": "Formato de archivo no compatible (solo fotos o vídeos).",
+      "network": "Conexión interrumpida durante el envío. Comprueba tu red e inténtalo de nuevo.",
+      "videoFailed": "No se ha podido enviar el vídeo. Inténtalo de nuevo.",
+      "imageFailed": "No se ha podido enviar la foto. Inténtalo de nuevo.",
+      "sendVideo": "Enviar un vídeo"
+    },
+    "closeVideo": "Cerrar",
+    "audioPlayError": "No se puede reproducir este mensaje de voz.",
+    "playAudio": "Escuchar el mensaje de voz",
+    "pauseAudio": "Pausar"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Se ha producido un error",

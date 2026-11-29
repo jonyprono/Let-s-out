@@ -83,6 +83,8 @@ export interface Message {
   conversationId: string
   createdAt: string
   isDeleted?: boolean
+  /** Côté app uniquement : photo / vidéo en cours d'envoi (pourcentage envoyé) */
+  _uploadProgress?: number
   reactions?: MessageReaction[]
   poll?: Poll | null
   sender?: {
@@ -135,10 +137,15 @@ export const chatApi = {
     return data.data
   },
 
-  uploadMedia: async (file: File): Promise<string> => {
+  /** Envoi d'un média ; `onProgress` reçoit le pourcentage envoyé (0–100). */
+  uploadMedia: async (file: File, onProgress?: (percent: number) => void): Promise<string> => {
     const formData = new FormData()
     formData.append('file', file)
-    const { data } = await apiClient.post('/chat/upload', formData)
+    const { data } = await apiClient.post<{ url: string }>('/chat/upload', formData, {
+      onUploadProgress: onProgress
+        ? (e) => { if (e.total) onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))) }
+        : undefined,
+    })
     return data.url
   },
 

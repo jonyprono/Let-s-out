@@ -16,6 +16,8 @@ export interface MessageBubbleProps extends React.HTMLAttributes<HTMLDivElement>
   onImageClick?: () => void;
   status?: 'sending' | 'sent' | 'delivered' | 'read';
   bubbleClassName?: string;
+  /** Photo en cours d'envoi : pourcentage envoyé (0–100) */
+  uploadProgress?: number;
   /** Toucher la citation : aller au message d'origine (comme WhatsApp) */
   onReplyClick?: () => void;
   replyTo?: {
@@ -60,6 +62,7 @@ export function MessageBubble({
   onAvatarClick,
   onImageClick,
   onReplyClick,
+  uploadProgress,
   status,
   bubbleClassName,
   className,
@@ -168,6 +171,9 @@ export function MessageBubble({
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
+                {uploadProgress !== undefined && (
+                  <span className="absolute mt-14 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">{uploadProgress}%</span>
+                )}
               </div>
             )}
             {/* Caption (like WhatsApp) */}

@@ -1891,7 +1891,20 @@
     "vousNePouvezPasRepondre": "You cannot reply to this conversation",
     "lieuNonPrecise": "Location not specified",
     "voiceNote": "🎤 Voice message",
-    "quotedNotLoaded": "This message is too old to be shown here."
+    "quotedNotLoaded": "This message is too old to be shown here.",
+    "upload": {
+      "videoTooLarge": "Video too large (100 MB maximum).",
+      "imageTooLarge": "Photo too large or resolution too high.",
+      "unsupported": "Unsupported file format (photos or videos only).",
+      "network": "Connection lost during upload. Check your network and try again.",
+      "videoFailed": "The video could not be sent. Please try again.",
+      "imageFailed": "The photo could not be sent. Please try again.",
+      "sendVideo": "Send a video"
+    },
+    "closeVideo": "Close",
+    "audioPlayError": "Unable to play this voice message.",
+    "playAudio": "Play the voice message",
+    "pauseAudio": "Pause"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "An error has occurred",

@@ -106,6 +106,8 @@ export function AppBootstrap() {
         }
 
         if (data?.type === 'NEW_MESSAGE') {
+          // Discussion déjà affichée : pas de nouveau montage → rechargement explicite
+          if (data?.conversationId) window.dispatchEvent(new CustomEvent('chat:refresh', { detail: { conversationId: data.conversationId } }))
           navigate(data?.conversationId ? `/chat/${data.conversationId}` : '/messages')
           return
         }
