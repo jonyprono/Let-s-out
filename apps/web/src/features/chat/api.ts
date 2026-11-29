@@ -280,7 +280,11 @@ export function useConversationMessages(conversationId: string) {
     queryKey: ['chat', 'messages', conversationId],
     queryFn: () => chatApi.getMessages(conversationId).then(sortMessagesNewestFirst),
     enabled: !!conversationId,
-    staleTime: 5 * 60 * 1000, // 5 minutes cache for faster loading
+    // Le cache s'affiche instantanément, mais la discussion est TOUJOURS rechargée à l'ouverture
+    // (messages reçus hors ligne / pendant une coupure du socket) et au retour sur l'app.
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
 }
 

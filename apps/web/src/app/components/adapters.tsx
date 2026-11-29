@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { apiClient } from '@/lib/api-client'
-import { SignupIntro } from '@/features/auth/signup-intro'
 import { useCompleteGoogleSignup } from '@/features/auth/hooks/useAuth'
 import {
   useSignupIntroStore,
@@ -35,6 +34,8 @@ export function PageLoader() {
 import { Splashscreen as SplashscreenBase } from '@/app/components/Splashscreen'
 
 // ── Heavy pages: lazy-loaded — each gets its own JS chunk in the build ─────────
+// Parcours d'accueil de l'inscription (nom, date de naissance) : seulement sur /signup
+const SignupIntro       = lazy(() => import('@/features/auth/signup-intro').then(m => ({ default: m.SignupIntro })))
 const LoginBase         = lazy(() => import('@/app/components/Login').then(m => ({ default: m.Login })))
 const ForgotPasswordBase= lazy(() => import('@/app/components/ForgotPassword').then(m => ({ default: m.ForgotPassword })))
 const SignupBase         = lazy(() => import('@/app/components/Signup').then(m => ({ default: m.Signup })))
@@ -131,15 +132,17 @@ export function Signup() {
 
   if (showIntro) {
     return (
-      <SignupIntro
-        onExit={leaveToLogin}
-        onLogin={leaveToLogin}
-        onComplete={() => {
-          // Inscription Google en attente → création du compte via /auth/google/complete
-          if (useSignupIntroStore.getState().google) completeGoogle()
-          else nav('/signup')
-        }}
-      />
+      <Suspense fallback={<PageLoader />}>
+        <SignupIntro
+          onExit={leaveToLogin}
+          onLogin={leaveToLogin}
+          onComplete={() => {
+            // Inscription Google en attente → création du compte via /auth/google/complete
+            if (useSignupIntroStore.getState().google) completeGoogle()
+            else nav('/signup')
+          }}
+        />
+      </Suspense>
     )
   }
 

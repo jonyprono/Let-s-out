@@ -30,6 +30,7 @@ import { PollCard } from './PollCard'
 import { dateLocale } from '@/lib/locale'
 import { useTranslation } from 'react-i18next'
 import { setActiveConversation } from '@/lib/active-conversation'
+import { clearDeliveredNotifications } from '@/lib/notification-tray'
 // Swipe to reply row component — must be top-level for React hooks
 interface SwipeReplyRowProps {
   msgId: string
@@ -116,63 +117,114 @@ function groupReactions(reactions: any[]) {
   return Object.values(map)
 }
 
+/** Met en pause tous les vocaux / médias de la page (sauf `except`). */
+function pauseAllMedia(except?: HTMLMediaElement | null) {
+  if (typeof document === 'undefined') return
+  document.querySelectorAll('audio, video').forEach((el) => {
+    const media = el as HTMLMediaElement
+    if (media !== except && !media.paused) media.pause()
+  })
+}
+
+/**
+ * Durée d'un vocal dont le fichier ne l'annonce pas (WebM enregistré par MediaRecorder → « Infinity »).
+ * Le fichier est décodé à part (Web Audio) : le lecteur <audio> n'est jamais déplacé, la lecture reste intacte.
+ */
+async function decodeAudioDuration(src: string): Promise<number | null> {
+  try {
+    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext
+    if (!Ctx) return null
+    const buf = await (await fetch(src)).arrayBuffer()
+    const ctx = new Ctx()
+    try {
+      const decoded: AudioBuffer = await new Promise((resolve, reject) => {
+        const r = ctx.decodeAudioData(buf, resolve, reject)
+        if (r && typeof r.then === 'function') r.then(resolve, reject)
+      })
+      return Number.isFinite(decoded.duration) ? decoded.duration : null
+    } finally {
+      ctx.close?.().catch?.(() => {})
+    }
+  } catch {
+    return null
+  }
+}
+
 function AudioMessage({ src }: { src: string }) {
   const [isPlaying, setIsPlaying] = useState(false)
   const [progress, setProgress] = useState(0)
   const [duration, setDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
-  // Vocaux enregistrés en WebM (MediaRecorder) : le navigateur annonce souvent une durée « Infinity ».
-  // On force alors la lecture du fichier jusqu'à la fin pour obtenir la vraie durée.
-  const resolvingDurationRef = useRef(false)
+  const waveformRef = useRef<HTMLDivElement>(null)
+  const durationRef = useRef(0)
+  durationRef.current = duration
+
+  /** Durée connue : celle du lecteur si fiable, sinon celle obtenue par décodage. */
+  const totalDuration = () => {
+    const d = audioRef.current?.duration
+    return d && Number.isFinite(d) ? d : durationRef.current
+  }
 
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
+    let cancelled = false
+    const applyDuration = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration)
+    }
+    const handleLoaded = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration)
+      } else {
+        decodeAudioDuration(src).then((d) => { if (!cancelled && d) setDuration(d) })
+      }
+    }
     const updateProgress = () => {
-      if (resolvingDurationRef.current) return
-      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration
+      const total = totalDuration()
       setCurrentTime(audio.currentTime)
       setProgress(total > 0 ? Math.min(100, (audio.currentTime / total) * 100) : 0)
     }
-    const handleLoaded = () => {
-      if (Number.isFinite(audio.duration)) {
-        setDuration(audio.duration)
-      } else {
-        resolvingDurationRef.current = true
-        audio.currentTime = 1e101
-      }
-    }
-    const handleDurationChange = () => {
-      if (!Number.isFinite(audio.duration)) return
-      setDuration(audio.duration)
-      if (resolvingDurationRef.current) {
-        resolvingDurationRef.current = false
-        audio.currentTime = 0
-      }
-    }
+    // Un seul vocal à la fois : démarrer celui-ci met les autres en pause
+    const handlePlay = () => { pauseAllMedia(audio); setIsPlaying(true) }
+    const handlePause = () => setIsPlaying(false)
     const handleEnd = () => { setIsPlaying(false); setProgress(0); setCurrentTime(0) }
 
-    audio.addEventListener('timeupdate', updateProgress)
     audio.addEventListener('loadedmetadata', handleLoaded)
-    audio.addEventListener('durationchange', handleDurationChange)
+    audio.addEventListener('durationchange', applyDuration)
+    audio.addEventListener('timeupdate', updateProgress)
+    audio.addEventListener('play', handlePlay)
+    audio.addEventListener('pause', handlePause)
     audio.addEventListener('ended', handleEnd)
     return () => {
-      audio.removeEventListener('timeupdate', updateProgress)
+      cancelled = true
       audio.removeEventListener('loadedmetadata', handleLoaded)
-      audio.removeEventListener('durationchange', handleDurationChange)
+      audio.removeEventListener('durationchange', applyDuration)
+      audio.removeEventListener('timeupdate', updateProgress)
+      audio.removeEventListener('play', handlePlay)
+      audio.removeEventListener('pause', handlePause)
       audio.removeEventListener('ended', handleEnd)
     }
-  }, [duration])
+  }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const togglePlay = () => {
-    if (audioRef.current?.paused) {
-      audioRef.current.play()
-      setIsPlaying(true)
-    } else {
-      audioRef.current?.pause()
-      setIsPlaying(false)
-    }
+    const audio = audioRef.current
+    if (!audio) return
+    if (audio.paused) audio.play().catch(() => setIsPlaying(false))
+    else audio.pause()
+  }
+
+  /** Avancer / reculer : position du doigt sur l'onde → moment du vocal. */
+  const seekFromPointer = (clientX: number) => {
+    const audio = audioRef.current
+    const el = waveformRef.current
+    const total = totalDuration()
+    if (!audio || !el || !(total > 0)) return
+    const rect = el.getBoundingClientRect()
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+    audio.currentTime = ratio * total
+    setCurrentTime(audio.currentTime)
+    setProgress(ratio * 100)
   }
 
   const formatTime = (secs: number) => {
@@ -189,15 +241,27 @@ function AudioMessage({ src }: { src: string }) {
       <button onClick={togglePlay} className="flex items-center justify-center active:scale-95 transition-transform flex-shrink-0 text-[#8D8D8D]">
         {isPlaying ? <span className="w-3.5 h-3.5 bg-current rounded-sm" /> : <Play className="w-[20px] h-[20px] text-current fill-current" />}
       </button>
-      
-      {/* Onde : partie déjà lue en orange, reste en gris (style WhatsApp) */}
-      <div className="flex-1 flex items-center gap-[2px] h-[24px]">
+
+      {/* Onde : partie lue en orange, reste en gris ; appuyer / glisser pour avancer ou reculer */}
+      <div
+        ref={waveformRef}
+        className="flex-1 flex items-center gap-[2px] h-[24px] cursor-pointer touch-none select-none"
+        onPointerDown={(e) => {
+          e.stopPropagation() // pas de glisser-pour-répondre / appui long sur la bulle
+          e.currentTarget.setPointerCapture?.(e.pointerId)
+          seekFromPointer(e.clientX)
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) seekFromPointer(e.clientX)
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
         {waveformHeights.map((h, i) => {
           const played = progress > (i / waveformHeights.length) * 100
           return (
             <div
               key={i}
-              className={`w-[2.5px] rounded-full transition-colors duration-150 ${played ? 'bg-[#FF7A00]' : 'bg-gray-300 dark:bg-gray-600'}`}
+              className={`w-[2.5px] rounded-full transition-colors duration-150 pointer-events-none ${played ? 'bg-[#FF7A00]' : 'bg-gray-300 dark:bg-gray-600'}`}
               style={{ height: `${h}px` }}
             />
           )
@@ -292,10 +356,12 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   const id = propConvId || paramId
   const navigate = useNavigate()
 
-  // Conversation ouverte : aucune notification (locale, toast, OneSignal) pour ses nouveaux messages
+  // Conversation ouverte : aucune notification (locale, toast, OneSignal) pour ses nouveaux messages,
+  // et le tiroir de notifications du téléphone est vidé (messages consultés)
   useEffect(() => {
     if (!id) return
     setActiveConversation(id)
+    clearDeliveredNotifications()
     return () => setActiveConversation(null)
   }, [id])
   const { user } = useAuthStore()
@@ -424,6 +490,24 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       container.scrollTop = 0
     }
   }, [])
+
+  /** Toucher une citation : défilement jusqu'au message d'origine + surbrillance (comme WhatsApp). */
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const jumpToMessage = useCallback((messageId: string) => {
+    const container = messagesContainerRef.current
+    const target = container?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
+    if (!target) {
+      // Message trop ancien (pas dans l'historique chargé) ou supprimé
+      toast.info(t('chatDetails.quotedNotLoaded'))
+      return
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightedMsgId(messageId)
+    clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => setHighlightedMsgId(null), 1600)
+  }, [t])
+  useEffect(() => () => clearTimeout(highlightTimerRef.current), [])
 
   /** Après un envoi : retour immédiat tout en bas (avant et après l'ajout du message optimiste). */
   const scrollToBottomAfterSend = useCallback(() => {
@@ -571,6 +655,8 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   // Voice Notes
   const startRecording = async () => {
     try {
+      // Aucun vocal / média ne doit être capté par le micro pendant l'enregistrement
+      pauseAllMedia()
       isCancelledRef.current = false
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const recorder = new MediaRecorder(stream)
@@ -1062,7 +1148,11 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
             }
 
             return (
-              <div key={msg.id}>
+              <div
+                key={msg.id}
+                data-message-id={msg.id}
+                className={`rounded-xl transition-colors duration-500 ${highlightedMsgId === msg.id ? 'bg-[#FF7A00]/15' : 'bg-transparent'}`}
+              >
                 {showDateSep && (
                   <div className="flex justify-center my-4">
                     <span className="text-[12px] bg-[#F2F2F2] dark:bg-[#2A2A2A] text-[#8D8D8D] dark:text-[#A3A3A3] font-medium px-3 py-1 rounded-full">
@@ -1112,8 +1202,9 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     onImageClick={() => setFullscreenImage((msg.mediaUrl || msg.content) ?? null)}
                     content={!isMedia && !msg.isDeleted && msg.type !== 'POLL' ? (msg.content ?? undefined) : (msg.mediaUrl ? (msg.content ?? undefined) : undefined)}
                     bubbleClassName={msg.type === 'POLL' && msg.poll ? 'p-0 bg-transparent border-0 shadow-none' : undefined}
+                    onReplyClick={msg.replyTo?.id ? () => jumpToMessage(msg.replyTo!.id) : undefined}
                     replyTo={msg.replyTo ? {
-                      senderName: msg.replyTo.sender?.profile?.displayName ?? 'Inconnu',
+                      senderName: msg.replyTo.sender?.profile?.displayName ?? t('chatDetails.quelquUn'),
                       content: msg.replyTo.content ?? '',
                       type: msg.replyTo.type,
                     } : undefined}

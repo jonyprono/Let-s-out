@@ -16,6 +16,8 @@ export interface MessageBubbleProps extends React.HTMLAttributes<HTMLDivElement>
   onImageClick?: () => void;
   status?: 'sending' | 'sent' | 'delivered' | 'read';
   bubbleClassName?: string;
+  /** Toucher la citation : aller au message d'origine (comme WhatsApp) */
+  onReplyClick?: () => void;
   replyTo?: {
     senderName: string;
     content: string;
@@ -57,6 +59,7 @@ export function MessageBubble({
   showSpacer = false,
   onAvatarClick,
   onImageClick,
+  onReplyClick,
   status,
   bubbleClassName,
   className,
@@ -137,7 +140,7 @@ export function MessageBubble({
         {imageUrl ? (
           <div className="overflow-hidden rounded-[var(--radius-large)] border border-[var(--border-secondary)] relative group flex flex-col bg-white dark:bg-[#1A1A1A]">
             {props.replyTo && (
-              <div className="flex flex-col bg-black/5 dark:bg-white/10 rounded-md border-l-4 border-[#FF7A00] p-2 m-1 cursor-pointer overflow-hidden max-w-full">
+              <div onClick={(e) => { e.stopPropagation(); onReplyClick?.() }} className="flex flex-col bg-black/5 dark:bg-white/10 rounded-md border-l-4 border-[#FF7A00] p-2 m-1 cursor-pointer overflow-hidden max-w-full">
                 <span className="text-[11px] font-semibold text-[#FF7A00] truncate">
                   {props.replyTo.senderName}
                 </span>
@@ -195,20 +198,21 @@ export function MessageBubble({
               )
             )}
           >
-            {children ? (
-              children
-            ) : (
-              <div className="flex flex-col gap-1 w-full">
-                {props.replyTo && (
-                  <div className="flex flex-col bg-black/5 dark:bg-white/10 rounded-md border-l-4 border-[#FF7A00] p-2 mb-1 cursor-pointer overflow-hidden max-w-full">
-                    <span className="text-[11px] font-semibold text-[#FF7A00] truncate">
-                      {props.replyTo.senderName}
-                    </span>
-                    <span className="text-[12px] opacity-75 truncate max-w-[200px]">
-                      <span>{replyPreview(props.replyTo)}</span>
-                    </span>
-                  </div>
-                )}
+            {/* Citation au-dessus du contenu, y compris pour les vocaux / vidéos (passés en children) */}
+            <div className="flex flex-col gap-1 w-full">
+              {props.replyTo && (
+                <div onClick={(e) => { e.stopPropagation(); onReplyClick?.() }} className="flex flex-col bg-black/5 dark:bg-white/10 rounded-md border-l-4 border-[#FF7A00] p-2 mb-1 cursor-pointer overflow-hidden max-w-full">
+                  <span className="text-[11px] font-semibold text-[#FF7A00] truncate">
+                    {props.replyTo.senderName}
+                  </span>
+                  <span className="text-[12px] opacity-75 truncate max-w-[200px]">
+                    <span>{replyPreview(props.replyTo)}</span>
+                  </span>
+                </div>
+              )}
+              {children ? (
+                children
+              ) : (
                 <div className="flex flex-wrap items-end gap-2">
                   <span className="selectable-text whitespace-pre-wrap break-words w-full" style={{ wordBreak: 'break-word' }}>
                     {content ? renderContent(content) : null}
@@ -218,8 +222,8 @@ export function MessageBubble({
                     {renderStatusIcon()}
                   </span>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </div>

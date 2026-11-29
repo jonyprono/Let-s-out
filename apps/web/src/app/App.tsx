@@ -61,7 +61,6 @@ import { Toaster, toast } from 'sonner'
 import { queryClient } from '@/lib/query-client'
 import { useAuthStore } from '@/stores/auth.store'
 import { authLinkWithReturn, captureRedirectParam, clearReturnTo, peekReturnTo, postAuthPath } from '@/lib/return-to'
-import { SharedContentRoute } from '@/features/social/deeplink/SharedContent'
 import { AppLayout } from '@/app/layouts/AppLayout'
 import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { SmartAppBanner } from '@/components/shared/SmartAppBanner'
@@ -69,6 +68,8 @@ import { initializePushNotifications } from '@/lib/push-notifications'
 import { lazyRoute } from '@/app/components/lazy-route'
 
 // ── Écrans chargés à la demande (hors bundle de démarrage) ──────────────────
+// Liens partagés (/s/…) : modales vidéo et publications de pages, inutiles au démarrage
+const SharedContentRoute = lazyRoute(() => import('@/features/social/deeplink/SharedContent').then(m => m.SharedContentRoute))
 const PrivacyPolicy = lazyRoute(() => import('@/app/components/PrivacyPolicy').then(m => m.PrivacyPolicy))
 const TermsOfService = lazyRoute(() => import('@/app/components/TermsOfService').then(m => m.TermsOfService))
 const LandingPage = lazyRoute(() => import('@/app/components/LandingPage').then(m => m.LandingPage))

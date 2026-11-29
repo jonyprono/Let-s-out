@@ -177,7 +177,18 @@ export default async function chatRoutes(app: FastifyInstance) {
     // Use updateMany so it silently skips if user not found (avoids P2025 crash)
     await app.prisma.user.updateMany({ where: { id: userId }, data: { lastSeenAt: new Date() } })
 
+    // Connexions mortes (téléphone en veille, réseau coupé) : sans réponse au ping protocolaire,
+    // la connexion est fermée → l'utilisateur n'est plus compté « en ligne » à tort.
+    let isAlive = true
+    socket.on('pong', () => { isAlive = true })
+    const heartbeat = setInterval(() => {
+      if (!isAlive) { socket.terminate(); return }
+      isAlive = false
+      try { socket.ping() } catch { /* fermeture en cours */ }
+    }, 30_000)
+
     socket.on('message', async (raw: Buffer | string) => {
+      isAlive = true
       try {
         const msg = JSON.parse(raw.toString()) as {
           type: 'message' | 'typing' | 'read' | 'delivered' | 'call_start' | 'call_offer' | 'call_answer' | 'ice_candidate' | 'call_reject' | 'call_end'
@@ -185,6 +196,12 @@ export default async function chatRoutes(app: FastifyInstance) {
           content?: string
           messageType?: string
           messageId?: string
+        }
+
+        // Ping applicatif du client : il vérifie ainsi que la connexion est vivante
+        if ((msg as { type: string }).type === 'ping') {
+          socket.send(JSON.stringify({ type: 'pong' }))
+          return
         }
 
         if (msg.type === 'message' && msg.content) {
@@ -330,6 +347,7 @@ export default async function chatRoutes(app: FastifyInstance) {
     })
 
     socket.on('close', () => {
+      clearInterval(heartbeat)
       connections.get(userId)?.delete(socket)
       if (connections.get(userId)?.size === 0) connections.delete(userId)
       app.log.info(`WS disconnected: ${userId}`)

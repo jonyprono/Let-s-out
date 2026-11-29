@@ -1,11 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ViewIcon, ViewOffSlashIcon } from 'hugeicons-react'
 import { useDirectLogin, useGoogleSignIn } from '@/features/auth/hooks/useAuth'
 import { toast } from 'sonner'
 import { COUNTRIES, Country } from '@/lib/countries'
 import { usePhoneFormatter } from '@/lib/usePhoneFormatter'
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth'
-import { auth } from '@/lib/firebase'
 import { Capacitor } from '@capacitor/core'
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication'
 import { useNavigate } from 'react-router'
@@ -42,6 +40,18 @@ export function Login({ onSignup, onForgotPassword }: LoginProps) {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+
+  // Firebase (connexion Google web) n'est plus dans le chemin d'affichage de cet écran : il est
+  // préchargé en arrière-plan après l'affichage, pour que la fenêtre Google s'ouvre sans délai au clic
+  // (une fenêtre ouverte trop longtemps après le clic serait bloquée par le navigateur).
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) return // mobile : connexion Google via le plugin natif
+    const timer = setTimeout(() => {
+      import('@/lib/firebase').catch(() => {})
+      import('firebase/auth').catch(() => {})
+    }, 1500)
+    return () => clearTimeout(timer)
+  }, [])
 
   const { mutate: directLogin, isPending: logging } = useDirectLogin()
   const { mutate: googleSignIn } = useGoogleSignIn()
@@ -101,6 +111,10 @@ export function Login({ onSignup, onForgotPassword }: LoginProps) {
       } else {
         // ── Web : Google Popup ────────────────────────────────────────
         googleAuthLogger.webSignInAttempt()
+        const [{ GoogleAuthProvider, signInWithPopup }, { auth }] = await Promise.all([
+          import('firebase/auth'),
+          import('@/lib/firebase'),
+        ])
         const provider = new GoogleAuthProvider()
         provider.setCustomParameters({
           prompt: 'select_account consent'

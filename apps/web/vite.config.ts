@@ -53,7 +53,9 @@ export default defineConfig({
         manualChunks: {
           'react-vendor': ['react', 'react-dom'],
           'router': ['react-router'],
-          'ui-vendor': ['lucide-react', 'sonner'],
+          // lucide-react n'est PAS regroupé ici : chaque écran embarque seulement ses icônes
+          // (sinon toutes les icônes de l'app étaient téléchargées au démarrage).
+          'ui-vendor': ['sonner'],
           // Firebase (connexion Google / téléphone) : fichier séparé, téléchargé
           // seulement par les écrans qui l'importent (Login, Signup, mot de passe…)
           'firebase': ['firebase/app', 'firebase/auth', 'firebase/app-check'],

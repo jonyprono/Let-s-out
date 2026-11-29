@@ -100,6 +100,14 @@ export function clearOneSignalUser(): void {
   }).catch(() => {})
 }
 
+/** Retire du tiroir du téléphone toutes les notifications affichées par OneSignal. */
+export function clearOneSignalNotifications(): void {
+  if (!sdkPromise) return
+  sdkPromise.then((OneSignal) => {
+    OneSignal?.Notifications.clearAll().catch(() => {})
+  }).catch(() => {})
+}
+
 /** Enregistre la fonction de navigation appelée au tap sur une notification OneSignal. */
 export function setOneSignalClickHandler(handler: (data: Record<string, any>) => void): void {
   clickHandler = handler

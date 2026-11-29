@@ -1890,7 +1890,8 @@
     "vousAvezBloqueCetUtilisateur": "You have blocked this user",
     "vousNePouvezPasRepondre": "You cannot reply to this conversation",
     "lieuNonPrecise": "Location not specified",
-    "voiceNote": "🎤 Voice message"
+    "voiceNote": "🎤 Voice message",
+    "quotedNotLoaded": "This message is too old to be shown here."
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "An error has occurred",

@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './app/App'
 import './styles/index.css'
 import 'leaflet/dist/leaflet.css'
-import '@/lib/i18n'
+import { i18nReady } from '@/lib/i18n'
 import { restoreQueryCache } from '@/lib/query-client'
 
 // Polyfill for crypto.randomUUID (required for HTTP testing on mobile/LAN)
@@ -46,10 +46,20 @@ if (import.meta.env.DEV) {
   import('@/lib/dev-overflow-check').then((m) => m.startDevOverflowCheck()).catch(() => {})
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </React.StrictMode>,
-)
+const renderApp = () => {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </React.StrictMode>,
+  )
+}
+
+// Langue initiale prête avant le premier rendu (immédiat en français : langue intégrée au bundle ;
+// anglais / espagnol : fichier téléchargé à part). Jamais bloquant : rendu en français au bout de
+// 4 s ou en cas d'échec du téléchargement.
+let rendered = false
+const renderOnce = () => { if (!rendered) { rendered = true; renderApp() } }
+i18nReady.then(renderOnce, renderOnce)
+setTimeout(renderOnce, 4000)

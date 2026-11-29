@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'motion/react'
 import { Button } from '@/components/ui/button'
 import { CarouselIndicators } from '@/components/ui/progress-bar'
 import i18n from '@/lib/i18n'
@@ -137,17 +136,13 @@ export function Splashscreen({ onComplete }: SplashscreenProps) {
         onTouchEnd={onTouchEndHandler}
         style={{ touchAction: 'pan-y' }}
       >
-        <AnimatePresence mode="wait">
+        {/* Animations d'entrée en CSS (animate-in) : pas de framer-motion dans le premier écran de l'app */}
 
           {/* ── ÉCRAN 0 : Logo centré sur fond blanc ──────────── */}
           {current.type === 'logo' && (
-            <motion.div
+            <div
               key="logo"
-              initial={{ opacity: 0, scale: 0.88 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.88 }}
-              transition={{ duration: 0.45, ease: 'easeOut' }}
-              className="flex flex-col items-center justify-center w-full"
+              className="flex flex-col items-center justify-center w-full animate-in fade-in zoom-in-90 duration-500 ease-out"
             >
               {/* Logo Lets Out (image PNG avec icône + texte) */}
               <img
@@ -155,18 +150,14 @@ export function Splashscreen({ onComplete }: SplashscreenProps) {
                 alt="Let's Out"
                 className="w-[220px] h-auto object-contain dark:invert"
               />
-            </motion.div>
+            </div>
           )}
 
           {/* ── ÉCRANS 1-3 : Carrousel ───────────────────────── */}
           {current.type === 'slide' && (
-            <motion.div
+            <div
               key={current.id}
-              initial={{ opacity: 0, x: 40 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -40 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
-              className="flex flex-col items-center w-full"
+              className="flex flex-col items-center w-full animate-in fade-in slide-in-from-right-10 duration-300 ease-out"
             >
               {/* Removed old Passer button */}
 
@@ -230,10 +221,9 @@ export function Splashscreen({ onComplete }: SplashscreenProps) {
               <div className="mt-8 mb-4">
                 <CarouselIndicators count={SLIDES.length} activeIndex={currentIndex - 1} className="gap-[2px]" />
               </div>
-            </motion.div>
+            </div>
           )}
 
-        </AnimatePresence>
       </div>
 
       {/* ── Navigation bas de page ──────────────────────────────── */}

@@ -20,6 +20,7 @@ import { apiClient } from '@/lib/api-client'
 import { DebugPanel } from '@/app/components/DebugPanel'
 import { setOneSignalClickHandler } from '@/lib/onesignal'
 import { isConversationOpen } from '@/lib/active-conversation'
+import { clearDeliveredNotifications } from '@/lib/notification-tray'
 
 export function AppBootstrap() {
   const accessToken = useAuthStore((s) => s.accessToken)
@@ -80,6 +81,8 @@ export function AppBootstrap() {
 
       // ── Helper: navigate based on notification data ────────────────────
       const handleNotificationRouting = (data: any) => {
+        // Notification consultée : le tiroir du téléphone est vidé
+        clearDeliveredNotifications()
         if (data?.type === 'INCOMING_CALL') {
           try {
             const offer = data.offer ? JSON.parse(data.offer) : null

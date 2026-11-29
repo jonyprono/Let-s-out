@@ -1891,7 +1891,8 @@
     "vousAvezBloqueCetUtilisateur": "Vous avez bloqué cet utilisateur",
     "vousNePouvezPasRepondre": "Vous ne pouvez pas répondre à cette conversation",
     "lieuNonPrecise": "Lieu non précisé",
-    "voiceNote": "🎤 Message vocal"
+    "voiceNote": "🎤 Message vocal",
+    "quotedNotLoaded": "Ce message est trop ancien pour être affiché ici."
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Une erreur est survenue",

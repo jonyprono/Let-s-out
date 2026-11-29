@@ -22,6 +22,100 @@ import { isConversationOpen } from '@/lib/active-conversation'
 let globalWs: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let currentToken: string | null = null
+/** Une connexion a déjà réussi : les suivantes sont des reconnexions (messages possiblement manqués). */
+let hasConnectedOnce = false
+
+// ─── Connexion « fantôme » ──────────────────────────────────────────────────
+// Quand le téléphone met l'app en veille, la connexion peut mourir SANS que `onclose` se déclenche :
+// l'app se croit connectée mais ne reçoit plus rien en direct. On détecte ces connexions mortes
+// (ping applicatif → pong du serveur) et on reconnecte dès le retour au premier plan.
+const HEARTBEAT_INTERVAL_MS = 25_000
+/** Sans aucune donnée du serveur depuis ce délai, la connexion est considérée comme morte. */
+const DEAD_CONNECTION_MS = 60_000
+/** Au retour sur l'app : délai de réponse au ping avant de forcer une reconnexion. */
+const RESUME_PING_TIMEOUT_MS = 5_000
+const RECONNECT_DELAY_MS = 2_000
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+let lastServerDataAt = 0
+/** Le serveur répond aux pings (API à jour) : sans ça, on n'exige jamais de pong (pas de boucle). */
+let serverSupportsPong = false
+let hiddenAt = 0
+
+function notifyHandlers(data: any) {
+  messageHandlers.forEach((handler) => {
+    try { handler(data) } catch (e) { console.error('[WS] handler error', e) }
+  })
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null }
+}
+
+/** Ferme la connexion actuelle (même « fantôme ») et en ouvre une nouvelle tout de suite. */
+function forceReconnect() {
+  stopHeartbeat()
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+  if (globalWs) {
+    globalWs.onclose = null
+    try { globalWs.close() } catch { /* déjà fermée */ }
+    globalWs = null
+  }
+  const token = useAuthStore.getState().accessToken
+  if (token) connectGlobal(token)
+}
+
+function startHeartbeat(ws: WebSocket) {
+  stopHeartbeat()
+  heartbeatTimer = setInterval(() => {
+    if (globalWs !== ws || ws.readyState !== WebSocket.OPEN) return
+    if (serverSupportsPong && Date.now() - lastServerDataAt > DEAD_CONNECTION_MS) {
+      console.log('[WS Global] No data from server — reconnecting')
+      forceReconnect()
+      return
+    }
+    try { ws.send(JSON.stringify({ type: 'ping' })) } catch { forceReconnect() }
+  }, HEARTBEAT_INTERVAL_MS)
+}
+
+/** Retour de l'app au premier plan : connexion vérifiée / rétablie et messages resynchronisés. */
+function handleAppResume() {
+  const token = useAuthStore.getState().accessToken
+  if (!token) return
+  const wasHiddenLong = hiddenAt > 0 && Date.now() - hiddenAt > 3_000
+  hiddenAt = 0
+  if (!globalWs || globalWs.readyState === WebSocket.CLOSED || globalWs.readyState === WebSocket.CLOSING) {
+    // Pas d'attente du délai de reconnexion : on reconnecte immédiatement (onopen resynchronise)
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+    connectGlobal(token)
+    return
+  }
+  if (globalWs.readyState !== WebSocket.OPEN) return
+  // Connexion a priori ouverte : messages arrivés pendant la veille → resynchro immédiate
+  if (wasHiddenLong) notifyHandlers({ type: 'ws:resumed' })
+  // …et vérification qu'elle est vivante (sinon reconnexion)
+  const ws = globalWs
+  const pingAt = Date.now()
+  try { ws.send(JSON.stringify({ type: 'ping' })) } catch { forceReconnect(); return }
+  if (serverSupportsPong) {
+    setTimeout(() => {
+      if (globalWs === ws && lastServerDataAt < pingAt) {
+        console.log('[WS Global] No pong after resume — reconnecting')
+        forceReconnect()
+      }
+    }, RESUME_PING_TIMEOUT_MS)
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now()
+    else handleAppResume()
+  })
+}
+if (typeof window !== 'undefined') {
+  // Retour du réseau (Wi-Fi ↔ données mobiles) : la connexion précédente est souvent morte
+  window.addEventListener('online', () => forceReconnect())
+}
 
 // Registry of message handlers (all useChatSocket instances register here)
 type MessageHandler = (data: any) => void
@@ -68,6 +162,11 @@ function connectGlobal(token: string) {
   ws.onopen = () => {
     console.log('[WS Global] Connected')
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+    lastServerDataAt = Date.now()
+    startHeartbeat(ws)
+    // Reconnexion : les messages reçus pendant la coupure ne sont pas dans le cache → resynchro
+    if (hasConnectedOnce) notifyHandlers({ type: 'ws:reconnected' })
+    hasConnectedOnce = true
     // Flush queued messages
     while (messageQueue.length > 0) {
       const payload = messageQueue.shift()
@@ -78,8 +177,11 @@ function connectGlobal(token: string) {
   }
 
   ws.onmessage = (event) => {
+    lastServerDataAt = Date.now()
     try {
       const data = JSON.parse(event.data)
+      // Réponse au ping : connexion vivante, rien d'autre à faire
+      if (data.type === 'pong') { serverSupportsPong = true; return }
       
       // Global events: dispatch EXACTLY ONCE to the window,
       // avoiding duplicate events if multiple components call useChatSocket
@@ -100,6 +202,8 @@ function connectGlobal(token: string) {
   }
 
   ws.onclose = () => {
+    if (globalWs !== ws) return // ancienne connexion déjà remplacée
+    stopHeartbeat()
     globalWs = null
     // Don't reconnect if token changed or expired
     const latestToken = useAuthStore.getState().accessToken
@@ -109,8 +213,8 @@ function connectGlobal(token: string) {
       if (payload.exp && payload.exp * 1000 < Date.now()) return
     } catch { return }
 
-    console.log('[WS Global] Disconnected — reconnecting in 5s')
-    reconnectTimer = setTimeout(() => connectGlobal(latestToken), 5000)
+    console.log('[WS Global] Disconnected — reconnecting')
+    reconnectTimer = setTimeout(() => connectGlobal(latestToken), RECONNECT_DELAY_MS)
   }
 
   ws.onerror = () => {
@@ -169,7 +273,10 @@ export function useChatSocket() {
           // 1. Send delivered receipt
           sendGlobal({ type: 'delivered', conversationId: msg.conversationId, messageId: msg.id })
           // 2. Prepend the new message directly into cache (no refetch = no scroll jump)
-          qc.setQueryData<any[]>(['chat', 'messages', msg.conversationId], (old = []) => {
+          // Uniquement si la discussion est déjà en cache : sinon on créerait un cache ne contenant
+          // que ce message (historique manquant à l'ouverture). Elle sera chargée en entier à l'ouverture.
+          qc.setQueryData<any[]>(['chat', 'messages', msg.conversationId], (old) => {
+            if (!old) return old
             // Avoid duplicates
             if (old.some((m) => m.id === msg.id)) return old
             return [msg, ...old]
@@ -179,6 +286,12 @@ export function useChatSocket() {
         // puis resynchronisation serveur (source de vérité, ex. conversation absente du cache).
         applyMessageToConversationLists(qc, msg, userId)
         qc.invalidateQueries({ queryKey: ['chat', 'conversations'] })
+      }
+
+      if (data.type === 'ws:reconnected' || data.type === 'ws:resumed') {
+        qc.invalidateQueries({ queryKey: ['chat', 'messages'] })
+        qc.invalidateQueries({ queryKey: ['chat', 'conversations'] })
+        return
       }
 
       if (data.type === 'delivered' || data.type === 'read') {
