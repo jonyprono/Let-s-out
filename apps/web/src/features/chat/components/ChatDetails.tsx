@@ -30,6 +30,7 @@ import { PollCard } from './PollCard'
 import { ChatOptionsSheet } from './ChatOptionsSheet'
 import { ChatSearchPanel } from './ChatSearchPanel'
 import { PendingVideoPreview } from './PendingVideoPreview'
+import { groupReactions, ReactionPill, ReactionsSheet } from './MessageReactions'
 import { FeedVideoPlayer } from '@/components/shared/FeedVideoPlayer'
 
 import { dateLocale } from '@/lib/locale'
@@ -119,16 +120,6 @@ async function saveFileLocally(file: File | Blob, name: string) {
 }
 const REACTION_EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
 
-// Group reactions by emoji → { emoji, count, users }
-function groupReactions(reactions: any[]) {
-  const map: Record<string, { emoji: string; count: number; users: string[] }> = {}
-  for (const r of reactions) {
-    if (!map[r.emoji]) map[r.emoji] = { emoji: r.emoji, count: 0, users: [] }
-    map[r.emoji].count++
-    map[r.emoji].users.push(r.user?.profile?.displayName ?? 'Utilisateur')
-  }
-  return Object.values(map)
-}
 
 /** Met en pause tous les vocaux / médias de la page (sauf `except`). */
 function pauseAllMedia(except?: HTMLMediaElement | null) {
@@ -1084,6 +1075,9 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   }
 
   // React to a message
+  // Feuille « qui a réagi » ouverte pour ce message
+  const [reactionsMsgId, setReactionsMsgId] = useState<string | null>(null)
+
   const handleReact = useCallback(async (messageId: string, emoji: string) => {
     setPickerMsgId(null)
     try {
@@ -1345,7 +1339,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
             const isAudio = msg.type === 'AUDIO'
             const isMedia = isImage || isVideo || isAudio
 
-            const grouped = groupReactions(msg.reactions ?? [])
+            const grouped = groupReactions(msg.reactions ?? [], user?.id, t('chatDetails.quelquUn'))
 
             if (isSystem) {
               // Detect EVENT_SHARE payloads — render a rich event card
@@ -1520,6 +1514,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     content={isImage ? imageCaption : (!isMedia && !msg.isDeleted && msg.type !== 'POLL' ? (msg.content ?? undefined) : (msg.mediaUrl ? (msg.content ?? undefined) : undefined))}
                     bubbleClassName={msg.type === 'POLL' && msg.poll ? 'p-0 bg-transparent border-0 shadow-none' : undefined}
                     uploadProgress={msg._uploadProgress}
+                    reactions={grouped.length > 0 ? <ReactionPill groups={grouped} onOpen={() => setReactionsMsgId(msg.id)} /> : undefined}
                     onReplyClick={msg.replyTo?.id ? () => { void goToMessage(msg.replyTo!.id) } : undefined}
                     replyTo={msg.replyTo ? {
                       senderName: msg.replyTo.sender?.profile?.displayName ?? t('chatDetails.quelquUn'),
@@ -1590,21 +1585,6 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     </MessageBubble>
                   </div>
 
-                    {/* Reactions display */}
-                    {grouped.length > 0 && (
-                      <div className={`flex gap-1 mt-1 flex-wrap ${isMe ? 'justify-end' : 'justify-start'}`}>
-                        {grouped.map(({ emoji, count }) => (
-                          <button
-                            key={emoji}
-                            onClick={() => handleReact(msg.id, emoji)}
-                            className="flex items-center gap-0.5 bg-white dark:bg-[#2A2A2A] border border-gray-200 dark:border-[#333333] rounded-full px-2 py-0.5 text-[12px] shadow-sm active:scale-95 transition-transform"
-                          >
-                            <span>{emoji}</span>
-                            {count > 1 && <span className="text-gray-600 dark:text-gray-300 font-medium text-[11px]">{count}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 </SwipeReplyRow>
               </div>
@@ -1613,6 +1593,21 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
           })()
         )}
       </div>
+
+      {/* Qui a réagi (toucher la pastille) — recalculé à chaque mise à jour des réactions */}
+      {reactionsMsgId && (() => {
+        const target = messages.find((m) => m.id === reactionsMsgId)
+        const groups = groupReactions(target?.reactions ?? [], user?.id, t('chatDetails.quelquUn'))
+        if (groups.length === 0) return null
+        return (
+          <ReactionsSheet
+            groups={groups}
+            myId={user?.id}
+            onClose={() => setReactionsMsgId(null)}
+            onRemoveMine={(emoji) => { void handleReact(reactionsMsgId, emoji) }}
+          />
+        )
+      })()}
 
       {/* Bouton « aller en bas » + compteur des nouveaux messages (visible quand on a remonté) */}
       {showScrollDown && (

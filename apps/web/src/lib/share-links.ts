@@ -10,9 +10,13 @@ import i18n from '@/lib/i18n'
 const PUBLIC_APP_URL = (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined)?.replace(/\/$/, '') || 'https://letsout.app'
 
 /** profile : `id` = nom d'utilisateur (route /profile/:username) */
-export type ShareTarget = { kind: 'video'; id: string } | { kind: 'post'; id: string } | { kind: 'profile'; id: string }
+export type ShareTarget =
+  | { kind: 'video'; id: string }
+  | { kind: 'post'; id: string }
+  | { kind: 'profile'; id: string }
+  | { kind: 'event'; id: string }
 
-const SHARE_PATHS: Record<ShareTarget['kind'], string> = { video: 'videos', post: 'posts', profile: 'profile' }
+const SHARE_PATHS: Record<ShareTarget['kind'], string> = { video: 'videos', post: 'posts', profile: 'profile', event: 'events' }
 
 export function shareUrl(target: ShareTarget): string {
   return `${PUBLIC_APP_URL}/${SHARE_PATHS[target.kind]}/${encodeURIComponent(target.id)}`

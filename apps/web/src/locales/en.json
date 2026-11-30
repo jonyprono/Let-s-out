@@ -1911,7 +1911,12 @@
     "fullscreenVideo": "Full screen",
     "scrollToBottom": "Go to latest messages",
     "newMessagesAria_one": "{{count}} new message",
-    "newMessagesAria_other": "{{count}} new messages"
+    "newMessagesAria_other": "{{count}} new messages",
+    "reactionsTitle": "Reactions",
+    "reactionsYou": "You",
+    "reactionsTapToRemove": "Tap to remove",
+    "reactionsAria_one": "{{count}} reaction — see who reacted",
+    "reactionsAria_other": "{{count}} reactions — see who reacted"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "An error has occurred",

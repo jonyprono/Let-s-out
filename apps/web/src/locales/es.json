@@ -1912,7 +1912,12 @@
     "fullscreenVideo": "Pantalla completa",
     "scrollToBottom": "Ir a los últimos mensajes",
     "newMessagesAria_one": "{{count}} mensaje nuevo",
-    "newMessagesAria_other": "{{count}} mensajes nuevos"
+    "newMessagesAria_other": "{{count}} mensajes nuevos",
+    "reactionsTitle": "Reacciones",
+    "reactionsYou": "Tú",
+    "reactionsTapToRemove": "Toca para quitar",
+    "reactionsAria_one": "{{count}} reacción — ver quién reaccionó",
+    "reactionsAria_other": "{{count}} reacciones — ver quién reaccionó"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Se ha producido un error",

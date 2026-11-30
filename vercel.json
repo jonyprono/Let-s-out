@@ -28,6 +28,11 @@
       "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|facebookcatalog|WhatsApp|TelegramBot|Twitterbot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Snapchat|redditbot|Applebot|vkShare|Embedly|Googlebot|bingbot).*" }],
       "destination": "https://let-s-out-production.up.railway.app/api/v1/share/vlogs/:id"
     },
+    {
+      "source": "/posts/:id",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|facebookcatalog|WhatsApp|TelegramBot|Twitterbot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Snapchat|redditbot|Applebot|vkShare|Embedly|Googlebot|bingbot).*" }],
+      "destination": "https://let-s-out-production.up.railway.app/api/v1/share/posts/:id"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [

@@ -26,6 +26,8 @@ export interface MessageBubbleProps extends React.HTMLAttributes<HTMLDivElement>
     type?: string;
   };
   children?: React.ReactNode;
+  /** Pastille de réactions posée à cheval sur le bas de la bulle (style WhatsApp) */
+  reactions?: React.ReactNode;
 }
 
 function renderContent(text: string) {
@@ -67,6 +69,7 @@ export function MessageBubble({
   bubbleClassName,
   className,
   children,
+  reactions,
   ...props
 }: MessageBubbleProps) {
   const { t } = useTranslation()
@@ -139,7 +142,7 @@ export function MessageBubble({
         </div>
       )}
       
-      <div className={cn("flex max-w-[85%] sm:max-w-[75%] flex-col gap-1", isSender ? "items-end" : "items-start")}>
+      <div className={cn("relative flex max-w-[85%] sm:max-w-[75%] flex-col gap-1", isSender ? "items-end" : "items-start", reactions && "mb-[14px]")}>
         {imageUrl ? (
           /* Bulle photo (style WhatsApp) : liseré de la couleur de la bulle, photo arrondie pleine largeur,
              heure + coches superposées sur un dégradé sombre (ou sous la légende s'il y en a une). */
@@ -248,6 +251,12 @@ export function MessageBubble({
                 </div>
               )}
             </div>
+          </div>
+        )}
+        {/* Réactions : ancrées au bord bas de la bulle — à droite pour mes messages, à gauche sinon */}
+        {reactions && (
+          <div className={cn("absolute -bottom-[17px] z-10", isSender ? "right-3" : "left-3")}>
+            {reactions}
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import { EVENT_TIMEZONE } from '../../config/event-time'
  *   /events/:id      → fiche d'un événement public
  *   /event/join/:code → lien d'invitation (code d'accès partagé par l'organisateur / un participant)
  *   /videos/:id, /vlogs/:id → OUT VLOG public
+ *   /posts/:id       → publication d'une page (photo, ou image extraite de la vidéo)
  * Les visiteurs humains reçoivent toujours l'app normale.
  *
  * Confidentialité : un contenu non public (événement privé consulté par son id, brouillon, vlog
@@ -55,14 +56,27 @@ function ogImage(url: string | null | undefined): string | null {
   return url.replace('/image/upload/', '/image/upload/w_1200,h_630,c_fill,g_auto,q_auto,f_jpg/')
 }
 
-/** Miniature d'une vidéo Cloudinary (image extraite), si aucune miniature n'est enregistrée */
-function videoThumb(thumbnailUrl: string | null | undefined, videoUrl: string | null | undefined): string | null {
-  if (thumbnailUrl) return thumbnailUrl
-  if (!videoUrl || !/res\.cloudinary\.com\/.+\/video\/upload\//.test(videoUrl)) return null
+const CLOUDINARY_VIDEO = /res\.cloudinary\.com\/.+\/video\/upload\//
+
+/** Image extraite d'une vidéo Cloudinary, au format d'aperçu 1200×630 */
+function cloudinaryVideoFrame(videoUrl: string | null | undefined): string | null {
+  if (!videoUrl || !CLOUDINARY_VIDEO.test(videoUrl)) return null
   return videoUrl
     .replace('/video/upload/', '/video/upload/w_1200,h_630,c_fill,so_auto,q_auto/')
     .replace(/\.(mp4|webm|mov|avi|m4v)(\?.*)?$/i, '.jpg')
 }
+
+/**
+ * Miniature d'une vidéo : une miniature PERSONNALISÉE (image) est gardée ; la miniature
+ * automatique enregistrée (image extraite en 480×270) est remplacée par la même image en
+ * 1200×630, la taille qui donne le grand aperçu dans WhatsApp / Facebook.
+ */
+function videoThumb(thumbnailUrl: string | null | undefined, videoUrl: string | null | undefined): string | null {
+  if (thumbnailUrl && !CLOUDINARY_VIDEO.test(thumbnailUrl)) return ogImage(thumbnailUrl)
+  return cloudinaryVideoFrame(videoUrl) || thumbnailUrl || null
+}
+
+const isVideoUrl = (url: string) => CLOUDINARY_VIDEO.test(url) || /\.(mp4|webm|mov|avi|m4v)(\?.*)?$/i.test(url)
 
 function formatEventDate(d: Date): string {
   try {
@@ -98,7 +112,9 @@ function renderHtml(p: SharePreview): string {
 <meta property="og:url" content="${url}" />
 <meta property="og:image" content="${image}" />
 <meta property="og:image:secure_url" content="${image}" />
-<meta property="og:image:alt" content="${title}" />
+<meta property="og:image:alt" content="${title}" />${/(w_1200,h_630)/.test(p.image) ? `
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />` : ''}
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${title}" />
 <meta name="twitter:description" content="${description}" />
@@ -201,4 +217,35 @@ export default async function shareRoutes(app: FastifyInstance) {
   }
   app.get('/videos/:id', videoHandler('videos'))
   app.get('/vlogs/:id', videoHandler('vlogs'))
+
+  // Publication d'une page : publique (même règle que GET /pages/posts/:postId — rien si le
+  // créateur de la page est banni). Image : photo de la publication, image extraite de sa vidéo,
+  // sinon couverture / photo de la page.
+  app.get<{ Params: { id: string } }>('/posts/:id', async (req, reply) => {
+    const { id } = req.params
+    const path = `/posts/${encodeURIComponent(id)}`
+    try {
+      const post = await app.prisma.pagePost.findUnique({
+        where: { id },
+        select: {
+          content: true,
+          mediaUrls: true,
+          page: { select: { name: true, avatarUrl: true, coverUrl: true, creator: { select: { isBanned: true, deletedAt: true } } } },
+        },
+      })
+      if (!post || post.page.creator?.isBanned || post.page.creator?.deletedAt) return send(reply, genericPreview(path))
+      const firstMedia = post.mediaUrls?.[0]
+      const mediaImage = firstMedia ? (isVideoUrl(firstMedia) ? cloudinaryVideoFrame(firstMedia) : ogImage(firstMedia)) : null
+      return send(reply, {
+        title: truncate(post.page.name, 90),
+        description: truncate(post.content || '', 200) || `Publication de ${truncate(post.page.name, 60)} sur Let's Out`,
+        image: mediaImage || ogImage(post.page.coverUrl || post.page.avatarUrl) || DEFAULT_IMAGE,
+        url: `${PUBLIC_APP_URL}${path}`,
+        type: firstMedia && isVideoUrl(firstMedia) ? 'video.other' : 'website',
+      })
+    } catch (err) {
+      app.log.warn({ err }, '[share] post preview failed')
+      return send(reply, genericPreview(path))
+    }
+  })
 }

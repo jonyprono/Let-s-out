@@ -55,6 +55,7 @@ import { useTranslation } from 'react-i18next'
 import { getEventCategory, eventCategoryLabel } from '@/lib/event-categories'
 import { EventCategorySheet } from '@/features/events/components/EventCategorySheet'
 import { CharityPoolFields } from '@/features/charities/components/CharityPoolFields'
+import { shareUrl } from '@/lib/share-links'
 interface CreateEventProps { onBack: () => void }
 
 let sessionDraft: any = null;
@@ -993,11 +994,13 @@ export function CreateEvent({ onBack }: CreateEventProps) {
                     await navigator.share({
                       title: title || t('createEvent.done.shareTitleFallback'),
                       text: t('createEvent.done.shareText'),
-                      url: window.location.origin + `/events/${createdEventId}`
+                      // Domaine public : dans l'app mobile, window.location.origin vaut https://localhost
+                      // (lien inutilisable et sans aperçu WhatsApp)
+                      url: shareUrl({ kind: 'event', id: createdEventId ?? '' })
                     })
                   } catch (err) { console.log('Partage annulé ou échoué', err) }
                 } else {
-                  navigator.clipboard.writeText(window.location.origin + `/events/${createdEventId}`)
+                  navigator.clipboard.writeText(shareUrl({ kind: 'event', id: createdEventId ?? '' }))
                   toast.success(t('createEvent.done.linkCopied'))
                 }
               }}

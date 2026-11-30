@@ -1912,7 +1912,12 @@
     "fullscreenVideo": "Plein écran",
     "scrollToBottom": "Aller aux derniers messages",
     "newMessagesAria_one": "{{count}} nouveau message",
-    "newMessagesAria_other": "{{count}} nouveaux messages"
+    "newMessagesAria_other": "{{count}} nouveaux messages",
+    "reactionsTitle": "Réactions",
+    "reactionsYou": "Vous",
+    "reactionsTapToRemove": "Appuyez pour retirer",
+    "reactionsAria_one": "{{count}} réaction — voir qui a réagi",
+    "reactionsAria_other": "{{count}} réactions — voir qui a réagi"
   },
   "groupChatInfoSheet": {
     "uneErreurEstSurvenue": "Une erreur est survenue",
