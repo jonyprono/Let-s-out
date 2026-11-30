@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import axios from 'axios'
 import { Geolocation } from '@capacitor/geolocation'
 import { SafeImage } from '@/components/shared/SafeImage'
 import { useAuthStore } from '@/stores/auth.store'
@@ -53,6 +54,15 @@ const RADAR_RADII = [
   { value: 5, label: '5 km' },
   { value: 10, label: '10 km' },
 ]
+
+/** Paramètres d'une recherche lancée (ceux réellement envoyés au serveur). */
+type RadarSearchRequest = {
+  coords: { latitude: number; longitude: number }
+  radiusKm: number
+  genderFilter: 'ALL' | 'FEMALE' | 'MALE'
+  verifiedOnly: boolean
+  outingTypeFilter: string
+}
 
 export function OutRadar() {
   const navigate = useNavigate()
@@ -182,34 +192,37 @@ export function OutRadar() {
   }, [statusData?.isVisible, statusData?.expiresAt, queryClient])
 
   // ── 2. Query: Résultats de recherche ────────────────────────────────────────
+  // La recherche part UNIQUEMENT quand l'utilisateur la lance (« Rechercher », « Élargir »,
+  // « Appliquer les filtres ») et avec les paramètres de CE lancement. Avant : changer de rayon ou
+  // de filtre relançait une recherche en silence, et « Élargir » en envoyait deux (ancien puis
+  // nouveau rayon) — la 2e, refusée par l'anti-triangulation (1 recherche / 10 s), laissait croire
+  // qu'il n'y avait personne.
+  const [searchRequest, setSearchRequest] = useState<RadarSearchRequest | null>(() =>
+    restored
+      ? { coords: restored.coords, radiusKm: restored.radiusKm, genderFilter: restored.genderFilter, verifiedOnly: restored.verifiedOnly, outingTypeFilter: restored.outingTypeFilter }
+      : null,
+  )
   const {
     data: searchResults,
     isLoading: loadingSearch,
     isFetching: fetchingSearch,
     refetch: triggerSearch,
   } = useQuery({
-    queryKey: [
-      'radar',
-      'search',
-      coords?.latitude,
-      coords?.longitude,
-      radiusKm,
-      genderFilter,
-      verifiedOnly,
-      outingTypeFilter,
-    ],
+    queryKey: searchRequest ? radarSearchKey(searchRequest) : ['radar', 'search', 'idle'],
     queryFn: () => {
-      if (!coords) return []
+      if (!searchRequest) return []
       return radarApi.search({
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        radiusKm,
-        gender: genderFilter,
-        verifiedOnly,
-        outingType: outingTypeFilter === 'ALL' ? undefined : outingTypeFilter,
+        latitude: searchRequest.coords.latitude,
+        longitude: searchRequest.coords.longitude,
+        radiusKm: searchRequest.radiusKm,
+        gender: searchRequest.genderFilter,
+        verifiedOnly: searchRequest.verifiedOnly,
+        outingType: searchRequest.outingTypeFilter === 'ALL' ? undefined : searchRequest.outingTypeFilter,
       })
     },
-    enabled: Boolean(coords),
+    enabled: Boolean(searchRequest),
+    // Un refus (ex. 429 anti-triangulation) ne doit pas être relancé automatiquement
+    retry: false,
     staleTime: 10000,
     // Retour depuis un profil : résultats restaurés affichés tels quels (pas de nouveau scan
     // implicite). « Rechercher » relance toujours explicitement (refetch).
@@ -218,9 +231,9 @@ export function OutRadar() {
 
   // Mémorise le dernier scan terminé (et ses mises à jour : invitation envoyée…) pour le retour
   useEffect(() => {
-    if (isManualSearching || !coords || !searchResults) return
-    radarSession.save({ coords, radiusKm, genderFilter, verifiedOnly, outingTypeFilter, sessionId: searchSessionId, results: searchResults })
-  }, [searchResults, isManualSearching, coords, radiusKm, genderFilter, verifiedOnly, outingTypeFilter, searchSessionId])
+    if (isManualSearching || !searchRequest || !searchResults) return
+    radarSession.save({ ...searchRequest, sessionId: searchSessionId, results: searchResults })
+  }, [searchResults, isManualSearching, searchRequest, searchSessionId])
 
   // ── 3. Query: Mes invitations ──────────────────────────────────────────────
   // Toujours chargée (et rafraîchie) : alimente la pastille « invitations en attente » de l'onglet.
@@ -297,9 +310,19 @@ export function OutRadar() {
     }
     // Nouvelle session → positions des avatars redistribuées
     setSearchSessionId(Math.random().toString(36).slice(2))
-    
-    // Déclenche l'appel API
-    triggerSearch()
+
+    // Déclenche UN appel API avec les paramètres de ce lancement (rayon élargi compris)
+    const nextRequest: RadarSearchRequest = {
+      coords: currentCoords,
+      radiusKm: effectiveRadius,
+      genderFilter,
+      verifiedOnly,
+      outingTypeFilter,
+    }
+    const nextKey = radarSearchKey(nextRequest)
+    const sameAsCurrent = !!searchRequest && JSON.stringify(radarSearchKey(searchRequest)) === JSON.stringify(nextKey)
+    if (sameAsCurrent) void triggerSearch()
+    else setSearchRequest(nextRequest) // nouvelle clé → une seule recherche automatique
 
     // Démarre la recherche animée (RADAR_SCAN_SECONDS)
     if (searchTimerRef.current) clearInterval(searchTimerRef.current)
@@ -317,17 +340,13 @@ export function OutRadar() {
         clearInterval(searchTimerRef.current)
         searchTimerRef.current = null
         setIsManualSearching(false)
-        const cached = queryClient.getQueryData<any[]>([
-          'radar',
-          'search',
-          currentCoords?.latitude,
-          currentCoords?.longitude,
-          effectiveRadius,
-          genderFilter,
-          verifiedOnly,
-          outingTypeFilter,
-        ])
-        if (!cached || cached.length === 0) {
+        const state = queryClient.getQueryState(nextKey)
+        const cached = queryClient.getQueryData<any[]>(nextKey)
+        if (state?.status === 'error') {
+          // Refus ou erreur du serveur : on l'affiche (et non un faux « aucun Outster »)
+          const apiMsg = axios.isAxiosError(state.error) ? (state.error.response?.data as { error?: string } | undefined)?.error : undefined
+          toast.error(apiMsg || t('outRadar.searchError'))
+        } else if (!cached || cached.length === 0) {
           toast.info(t('outRadar.rechercheTermineeAucunOutsterDetecte'))
         } else {
           toast.success(t('outRadar.rechercheTermineeOutsterDetecte', { v0: cached.length, v1: cached.length > 1 ? 's' : '', v2: cached.length > 1 ? 's' : '' }))
@@ -337,7 +356,7 @@ export function OutRadar() {
   }
 
   // ── 5b. Élargir le rayon d'un cran ───────────────────────────────────────────
-  const handleWidenRadius = useCallback(() => {
+  const handleWidenRadius = () => {
     const radii = RADAR_RADII.map((r) => r.value)
     const idx = radii.indexOf(radiusKm)
     if (idx < radii.length - 1) {
@@ -347,7 +366,7 @@ export function OutRadar() {
     } else {
       handleLaunchSearch()
     }
-  }, [radiusKm])
+  }
 
   // ── 6. Mutation : Activer / Désactiver la visibilité ──────────────────────────
   const visibilityMutation = useMutation({
@@ -853,7 +872,7 @@ export function OutRadar() {
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white">
                     <span>{i18n.t('outRadar.nearbyCount', { count: searchResults.length })}</span>
                   </h3>
-                  <span className="text-[11px] text-gray-400">Rayon : {radiusKm < 1 ? '500 m' : `${radiusKm} km`}</span>
+                  <span className="text-[11px] text-gray-400"><span>{t('outRadar.radiusLabel', { radius: (searchRequest?.radiusKm ?? radiusKm) < 1 ? '500 m' : `${searchRequest?.radiusKm ?? radiusKm} km` })}</span></span>
                 </div>
 
                 {searchResults.map((profile) => (

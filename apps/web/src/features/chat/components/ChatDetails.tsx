@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion, useMotionValue, useTransform, animate } from 'motion/react'
 import { useParams, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronDown, Send, Play, Pause, Maximize, Video, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronDown, Send, Play, Pause, Maximize, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConversationMessages, useConversation, chatApi, useSendMessage, useConversationPresence } from '@/features/chat/api'
@@ -30,6 +30,7 @@ import { PollCard } from './PollCard'
 import { ChatOptionsSheet } from './ChatOptionsSheet'
 import { ChatSearchPanel } from './ChatSearchPanel'
 import { PendingVideoPreview } from './PendingVideoPreview'
+import { FeedVideoPlayer } from '@/components/shared/FeedVideoPlayer'
 
 import { dateLocale } from '@/lib/locale'
 import { useTranslation } from 'react-i18next'
@@ -353,7 +354,7 @@ function PhotoViewer({ src, onClose }: { src: string; onClose: () => void }) {
  * Lecteur vidéo plein écran : toucher la vidéo = lecture / pause (icône centrale en fondu),
  * barre de progression déplaçable, temps écoulé / durée, bouton plein écran natif.
  */
-function FullscreenVideoPlayer({ src, poster, onClose }: { src: string; poster?: string; onClose: () => void }) {
+function FullscreenVideoPlayer({ src, poster, startAt = 0, onClose }: { src: string; poster?: string; startAt?: number; onClose: () => void }) {
   const { t } = useTranslation()
   const videoRef = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -420,7 +421,12 @@ function FullscreenVideoPlayer({ src, poster, onClose }: { src: string; poster?:
           onPlaying={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
-          onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDuration(d) }}
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget
+            if (Number.isFinite(v.duration)) setDuration(v.duration)
+            // Reprise là où la vidéo était dans la bulle
+            if (startAt > 0 && Number.isFinite(v.duration) && startAt < v.duration) v.currentTime = startAt
+          }}
           onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDuration(d) }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           className="max-w-full max-h-full object-contain"
@@ -487,54 +493,49 @@ function FullscreenVideoPlayer({ src, poster, onClose }: { src: string; poster?:
  */
 function VideoMessage({ src, uploadProgress }: { src: string; uploadProgress?: number }) {
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [duration, setDuration] = useState(0)
+  const [startAt, setStartAt] = useState(0)
   const poster = videoPosterUrl(src)
-  const isUploading = uploadProgress !== undefined
 
-  return (
-    <>
-      <div
-        className="relative w-64 max-w-full bg-black rounded-lg overflow-hidden cursor-pointer"
-        onClick={(e) => { e.stopPropagation(); if (!isUploading) setIsFullscreen(true) }}
-      >
+  // Envoi en cours : aperçu local fixe avec le pourcentage envoyé
+  if (uploadProgress !== undefined) {
+    return (
+      <div className="relative w-64 max-w-full bg-black rounded-lg overflow-hidden">
         <video
-          // Sans image d'aperçu : #t=0.001 fait afficher la 1re image de la vidéo
-          src={poster ? src : `${src}#t=0.001`}
-          poster={poster ?? TRANSPARENT_POSTER}
+          src={`${src}#t=0.001`}
+          poster={TRANSPARENT_POSTER}
           className="block w-full max-h-[320px] object-contain"
           preload="metadata"
           muted
           playsInline
           disablePictureInPicture
           controls={false}
-          onLoadedMetadata={(e) => {
-            const d = e.currentTarget.duration
-            if (Number.isFinite(d)) setDuration(d)
-          }}
         />
         <div className="absolute inset-0 flex items-center justify-center">
-          {isUploading ? (
-            <div className="flex flex-col items-center gap-1.5 rounded-xl bg-black/55 px-3 py-2">
-              <span className="w-6 h-6 rounded-full border-2 border-white border-t-transparent animate-spin" />
-              <span className="text-[11px] font-semibold text-white tabular-nums">{uploadProgress}%</span>
-            </div>
-          ) : (
-            <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center shadow-lg">
-              <Play className="w-5 h-5 text-white fill-white ml-0.5" />
-            </div>
-          )}
+          <div className="flex flex-col items-center gap-1.5 rounded-xl bg-black/55 px-3 py-2">
+            <span className="w-6 h-6 rounded-full border-2 border-white border-t-transparent animate-spin" />
+            <span className="text-[11px] font-semibold text-white tabular-nums">{uploadProgress}%</span>
+          </div>
         </div>
-        {/* Durée (style WhatsApp) : icône caméra + 0:57 en bas à gauche */}
-        {duration > 0 && !isUploading && (
-          <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-white tabular-nums" style={{ background: 'rgba(0,0,0,0.6)' }}>
-            <Video className="w-3 h-3" aria-hidden="true" />
-            {formatMediaTime(duration)}
-          </span>
-        )}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {/* Même lecteur que les vidéos des publications de page : lecture / pause au toucher, son,
+          progression, temps et bouton « Agrandir » (plein écran). Pas de lecture automatique dans le chat. */}
+      <div className="w-64 max-w-full rounded-lg overflow-hidden">
+        <FeedVideoPlayer
+          src={src}
+          maxHeight="320px"
+          objectFit="contain"
+          autoPlayInView={false}
+          onExpand={(time) => { setStartAt(time); setIsFullscreen(true) }}
+        />
       </div>
 
       {isFullscreen && createPortal(
-        <FullscreenVideoPlayer src={src} poster={poster} onClose={() => setIsFullscreen(false)} />,
+        <FullscreenVideoPlayer src={src} poster={poster} startAt={startAt} onClose={() => setIsFullscreen(false)} />,
         document.body,
       )}
     </>
@@ -1567,13 +1568,12 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     ) : isVideo && (msg.mediaUrl || msg.content) ? (
                       <div className="relative">
                         <VideoMessage src={(msg.mediaUrl || msg.content) as string} uploadProgress={msg._uploadProgress} />
-                        <div className="absolute bottom-2 right-2 bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-full">
-                          <div className="flex items-center gap-1 justify-end">
-                            <span className="text-[9px] font-medium text-white">
-                              {format(new Date(msg.createdAt), 'HH:mm', { locale: dateLocale() })}
-                            </span>
-                            {isMe && <MessageStatusIcon status={getMessageStatus(msg)} color="white" />}
-                          </div>
+                        {/* Heure + coches sous la vidéo (ne masquent plus les contrôles du lecteur) */}
+                        <div className="flex items-center gap-1 justify-end mt-1 pr-0.5">
+                          <span className="text-[10px] font-medium text-[var(--color-text-secondary)]">
+                            {format(new Date(msg.createdAt), 'HH:mm', { locale: dateLocale() })}
+                          </span>
+                          {isMe && <MessageStatusIcon status={getMessageStatus(msg)} />}
                         </div>
                       </div>
                     ) : isAudio && (msg.mediaUrl || msg.content) ? (

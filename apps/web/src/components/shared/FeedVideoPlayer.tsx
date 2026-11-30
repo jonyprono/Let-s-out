@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, VolumeX, Maximize, Minimize } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 interface FeedVideoPlayerProps {
   src: string;
@@ -7,7 +8,10 @@ interface FeedVideoPlayerProps {
   className?: string;
   maxHeight?: string;
   objectFit?: 'cover' | 'contain';
-  onExpand?: () => void;
+  /** « Agrandir » : reçoit la position de lecture (s) pour reprendre au même endroit */
+  onExpand?: (currentTime: number) => void;
+  /** Lecture automatique (son coupé) quand la vidéo arrive à l'écran — désactivée dans le chat */
+  autoPlayInView?: boolean;
 }
 
 function formatTime(seconds: number): string {
@@ -27,7 +31,9 @@ export function FeedVideoPlayer({
   maxHeight = '280px',
   objectFit = 'cover',
   onExpand,
+  autoPlayInView = true,
 }: FeedVideoPlayerProps) {
+  const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const userPausedRef = useRef(false);
@@ -211,7 +217,7 @@ export function FeedVideoPlayer({
         entries.forEach((entry) => {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
             // Video is in focus in the viewport: autoplay if user hasn't explicitly clicked pause
-            if (!userPausedRef.current && video.paused) {
+            if (autoPlayInView && !userPausedRef.current && video.paused) {
               pauseOtherVideos();
               video.muted = globalIsMuted;
               setIsMuted(globalIsMuted);
@@ -246,7 +252,7 @@ export function FeedVideoPlayer({
       observer.disconnect();
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     };
-  }, [pauseOtherVideos]);
+  }, [pauseOtherVideos, autoPlayInView]);
 
   // Listen for fullscreen change
   useEffect(() => {
@@ -324,7 +330,8 @@ export function FeedVideoPlayer({
         type="button"
         onClick={toggleMute}
         className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-full bg-black/70 border border-white/20 text-white flex items-center justify-center hover:bg-black/80 active:scale-90 transition-all shadow-md"
-        title={isMuted ? 'Activer le son' : 'Couper le son'}
+        title={isMuted ? t('feedVideo.unmute') : t('feedVideo.mute')}
+        aria-label={isMuted ? t('feedVideo.unmute') : t('feedVideo.mute')}
       >
         {isMuted ? (
           <VolumeX className="w-4 h-4 text-white" />
@@ -372,7 +379,8 @@ export function FeedVideoPlayer({
               type="button"
               onClick={togglePlay}
               className="p-1 hover:text-[#FF7A00] transition-colors active:scale-90"
-              title={isPlaying ? 'Pause' : 'Lecture'}
+              title={isPlaying ? t('feedVideo.pause') : t('feedVideo.play')}
+              aria-label={isPlaying ? t('feedVideo.pause') : t('feedVideo.play')}
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4 fill-white text-white" />
@@ -385,7 +393,8 @@ export function FeedVideoPlayer({
               type="button"
               onClick={toggleMute}
               className="p-1 hover:text-[#FF7A00] transition-colors active:scale-90"
-              title={isMuted ? 'Activer le son' : 'Couper le son'}
+              title={isMuted ? t('feedVideo.unmute') : t('feedVideo.mute')}
+        aria-label={isMuted ? t('feedVideo.unmute') : t('feedVideo.mute')}
             >
               {isMuted ? (
                 <VolumeX className="w-4 h-4" />
@@ -408,13 +417,14 @@ export function FeedVideoPlayer({
                   if (videoRef.current && !videoRef.current.paused) {
                     videoRef.current.pause();
                   }
-                  onExpand();
+                  onExpand(videoRef.current?.currentTime ?? 0);
                 } else {
                   toggleFullscreen(e);
                 }
               }}
               className="p-1 hover:text-[#FF7A00] transition-colors active:scale-90 flex items-center gap-1"
-              title={onExpand ? 'Agrandir (plein écran)' : isFullscreen ? 'Quitter plein écran' : 'Plein écran'}
+              title={onExpand ? t('feedVideo.expandFull') : isFullscreen ? t('feedVideo.exitFullscreen') : t('feedVideo.fullscreen')}
+              aria-label={onExpand ? t('feedVideo.expandFull') : isFullscreen ? t('feedVideo.exitFullscreen') : t('feedVideo.fullscreen')}
             >
               {isFullscreen ? (
                 <Minimize className="w-4 h-4" />
@@ -432,12 +442,13 @@ export function FeedVideoPlayer({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onExpand();
+            if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
+            onExpand(videoRef.current?.currentTime ?? 0);
           }}
           className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1 rounded-full bg-black/70 border border-white/20 text-white text-[11px] font-semibold flex items-center gap-1.5 active:scale-95 transition-all shadow-md hover:bg-black/80"
         >
           <Maximize className="w-3 h-3" />
-          <span>Agrandir</span>
+          <span>{t('feedVideo.expand')}</span>
         </button>
       )}
     </div>

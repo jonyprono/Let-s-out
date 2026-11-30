@@ -336,16 +336,22 @@ export default async function radarRoutes(app: FastifyInstance) {
     })
 
     // 6. Requête des profils visibles actifs (candidats)
+    // Pré-filtre géographique : seuls les profils dans le carré englobant le cercle de recherche
+    // sont lus. Sans lui, la limite `take` s'appliquait à TOUS les profils visibles du pays (dans
+    // un ordre quelconque) : au-delà de 100 profils visibles, des personnes toutes proches
+    // pouvaient ne jamais apparaître. La distance exacte (Haversine) est vérifiée ensuite.
+    const latDelta = radiusKm / 111.32
+    const lonDelta = radiusKm / (111.32 * Math.max(Math.cos((latitude * Math.PI) / 180), 0.01))
     const candidates = await app.prisma.radarVisibility.findMany({
       where: {
         isVisible: true,
         expiresAt: { gt: now },
+        latitude: { gte: latitude - latDelta, lte: latitude + latDelta },
+        longitude: { gte: longitude - lonDelta, lte: longitude + lonDelta },
         userId: {
           not: userId,
           ...(blockedUserIds.size > 0 ? { notIn: Array.from(blockedUserIds) } : {}),
         },
-        latitude: { not: null },
-        longitude: { not: null },
         user: {
           isBanned: false,
           deletedAt: null,
@@ -371,7 +377,9 @@ export default async function radarRoutes(app: FastifyInstance) {
           },
         },
       },
-      take: 100, // Limite haute serveur avant calcul distance
+      // Profils dont la position est la plus récente d'abord ; limite haute avant le calcul exact
+      orderBy: { locationUpdatedAt: 'desc' },
+      take: 300,
     })
 
     // 7. Filtrage côté serveur (Distance Haversine + Filtres combinés stricts)

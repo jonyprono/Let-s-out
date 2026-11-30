@@ -2048,7 +2048,9 @@
     "certifyMyProfile": "Get my profile verified",
     "invitationsTab": "Invitations",
     "pendingInvitesAria_one": "{{count}} pending invitation",
-    "pendingInvitesAria_other": "{{count}} pending invitations"
+    "pendingInvitesAria_other": "{{count}} pending invitations",
+    "searchError": "The search failed. Please try again in a few seconds.",
+    "radiusLabel": "Radius: {{radius}}"
   },
   "radarView": {
     "rechercheDOutstersAProximite": "Searching for Outsters nearby...",
@@ -3158,5 +3160,15 @@
     "confirmUnblockTitle": "Unblock {{name}}?",
     "blockCta": "Block",
     "error": "Something went wrong. Please try again."
+  },
+  "feedVideo": {
+    "expand": "Expand",
+    "expandFull": "Expand (full screen)",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "play": "Play",
+    "pause": "Pause"
   }
 }

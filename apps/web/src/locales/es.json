@@ -2049,7 +2049,9 @@
     "certifyMyProfile": "Verificar mi perfil",
     "invitationsTab": "Invitaciones",
     "pendingInvitesAria_one": "{{count}} invitación pendiente",
-    "pendingInvitesAria_other": "{{count}} invitaciones pendientes"
+    "pendingInvitesAria_other": "{{count}} invitaciones pendientes",
+    "searchError": "La búsqueda ha fallado. Inténtalo de nuevo en unos segundos.",
+    "radiusLabel": "Radio: {{radius}}"
   },
   "radarView": {
     "rechercheDOutstersAProximite": "Buscando a Outsters por aquí...",
@@ -3162,5 +3164,15 @@
     "confirmUnblockTitle": "¿Desbloquear a {{name}}?",
     "blockCta": "Bloquear",
     "error": "Se ha producido un error. Inténtalo de nuevo."
+  },
+  "feedVideo": {
+    "expand": "Ampliar",
+    "expandFull": "Ampliar (pantalla completa)",
+    "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
+    "mute": "Silenciar",
+    "unmute": "Activar el sonido",
+    "play": "Reproducir",
+    "pause": "Pausa"
   }
 }
