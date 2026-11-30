@@ -2074,7 +2074,24 @@
     "signaler": "Report {{v0}}",
     "nearbyHint_one": "{{count}} Outster nearby · tap an avatar",
     "nearbyHint_other": "{{count}} Outsters nearby · tap an avatar",
-    "scanEnCours": "Scanning: {{seconds}} s"
+    "scanEnCours": "Scanning: {{seconds}} s",
+    "discuter": "Chat",
+    "voirLeProfilComplet": "View full profile",
+    "fermer": "Close",
+    "invitationDeclinee": "Invitation declined",
+    "outing": {
+      "SPONTANEOUS": "Spontaneous outing",
+      "RESTAURANT_BAR": "Restaurant or bar",
+      "SPECIFIC_EVENT": "Specific event",
+      "GROUP_ACTIVITY": "Group activity"
+    },
+    "tier": {
+      "IMMEDIATE": "Right nearby",
+      "UNDER_1KM": "In your area · under 1 km",
+      "UNDER_3KM": "In your area · under 3 km",
+      "UNDER_5KM": "In your area · under 5 km",
+      "UNDER_10KM": "In your area · under 10 km"
+    }
   },
   "profileV2": {
     "erreurLorsDeL": "An error occurred during the action.",

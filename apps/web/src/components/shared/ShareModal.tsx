@@ -10,6 +10,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { QRCodeSVG } from 'qrcode.react';
 import { useTranslation } from 'react-i18next'
 
+/** Longueur du code des liens d'événements publics (début de l'identifiant) */
+const PUBLIC_SHARE_CODE_LENGTH = 10
+
 interface ShareModalProps {
   eventId: string;
   eventTitle: string;
@@ -64,7 +67,9 @@ export function ShareModal({ eventId, eventTitle, onClose }: ShareModalProps) {
   const permissionsResolved = !!eventData && (!user || !bookingLoading);
 
   // Le début de l'identifiant ne sert de code QUE pour un événement public (un privé exige son vrai code)
-  const joinCode = eventData?.joinCode || (eventData && !isPrivate ? eventId.slice(0, 5).toUpperCase() : '');
+  // Public : début de l'identifiant (10 caractères ; 5 ne distinguaient pas deux événements créés à
+  // moins d'environ 28 min d'écart). Les anciens liens à 5 caractères restent valides.
+  const joinCode = eventData?.joinCode || (eventData && !isPrivate ? eventId.slice(0, PUBLIC_SHARE_CODE_LENGTH).toUpperCase() : '');
   const eventLink = joinCode ? `https://letsout.app/event/join/${joinCode}` : '';
 
   const copyText = async (text: string, setCopied: (v: boolean) => void, successMsg: string) => {

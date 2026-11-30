@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { EVENT_TIMEZONE } from '../../config/event-time'
+import { findEventByShareCode } from '../../services/event-share-code.service'
 
 /**
  * Aperçus de partage (OpenGraph / Twitter Card) pour les robots des réseaux sociaux.
@@ -20,7 +21,8 @@ import { EVENT_TIMEZONE } from '../../config/event-time'
 const PUBLIC_APP_URL = (process.env.PUBLIC_APP_URL || 'https://letsout.app').replace(/\/$/, '')
 /** Fuseau d'affichage de la date dans l'aperçu (les robots n'envoient pas de fuseau) */
 const SHARE_TIMEZONE = process.env.SHARE_TIMEZONE || EVENT_TIMEZONE
-const DEFAULT_IMAGE = `${PUBLIC_APP_URL}/icons/icon-512.webp`
+// PNG léger (~100 Ko) : WhatsApp ignore les images trop lourdes (> ~300 Ko) et lit mal le WebP
+const DEFAULT_IMAGE = `${PUBLIC_APP_URL}/logo.png`
 const DEFAULT_DESCRIPTION = "Découvre des événements, sors avec tes amis et partage tes meilleurs moments sur Let's Out."
 
 interface SharePreview {
@@ -50,10 +52,32 @@ function truncate(s: string, max: number): string {
  * Une URL qui n'est pas Cloudinary, ou déjà transformée, est renvoyée telle quelle.
  */
 function ogImage(url: string | null | undefined): string | null {
-  if (!url) return null
-  if (!/res\.cloudinary\.com\/.+\/image\/upload\//.test(url)) return url
-  if (/\/image\/upload\/[^/]*(w_|c_)/.test(url)) return url
-  return url.replace('/image/upload/', '/image/upload/w_1200,h_630,c_fill,g_auto,q_auto,f_jpg/')
+  const abs = absoluteHttps(url)
+  if (!abs) return null
+  if (!/res\.cloudinary\.com\/.+\/image\/upload\//.test(abs)) return abs
+  if (/\/image\/upload\/[^/]*(w_|c_)/.test(abs)) return abs
+  return abs.replace('/image/upload/', `/image/upload/${OG_TRANSFORM},g_auto,f_jpg/`)
+}
+
+/** Transformation Cloudinary des aperçus : 1200×630, qualité « eco » (fichier léger, < 300 Ko) */
+const OG_TRANSFORM = 'w_1200,h_630,c_fill,q_auto:eco'
+
+/** Les robots exigent une URL absolue : http:// → https://, chemin relatif ou vide → rien */
+function absoluteHttps(url: string | null | undefined): string | null {
+  const u = url?.trim()
+  if (!u) return null
+  if (u.startsWith('https://')) return u
+  if (u.startsWith('http://')) return `https://${u.slice('http://'.length)}`
+  if (u.startsWith('//')) return `https:${u}`
+  return null
+}
+
+/** Type MIME annoncé à WhatsApp (og:image:type), d'après la transformation ou l'extension */
+function imageMime(url: string): string | null {
+  if (/[/,]f_jpg[/,]/.test(url) || /\.jpe?g(\?.*)?$/i.test(url)) return 'image/jpeg'
+  if (/\.png(\?.*)?$/i.test(url)) return 'image/png'
+  if (/\.webp(\?.*)?$/i.test(url)) return 'image/webp'
+  return null
 }
 
 const CLOUDINARY_VIDEO = /res\.cloudinary\.com\/.+\/video\/upload\//
@@ -61,8 +85,10 @@ const CLOUDINARY_VIDEO = /res\.cloudinary\.com\/.+\/video\/upload\//
 /** Image extraite d'une vidéo Cloudinary, au format d'aperçu 1200×630 */
 function cloudinaryVideoFrame(videoUrl: string | null | undefined): string | null {
   if (!videoUrl || !CLOUDINARY_VIDEO.test(videoUrl)) return null
-  return videoUrl
-    .replace('/video/upload/', '/video/upload/w_1200,h_630,c_fill,so_auto,q_auto/')
+  const abs = absoluteHttps(videoUrl)
+  if (!abs) return null
+  return abs
+    .replace('/video/upload/', `/video/upload/${OG_TRANSFORM},so_auto,f_jpg/`)
     .replace(/\.(mp4|webm|mov|avi|m4v)(\?.*)?$/i, '.jpg')
 }
 
@@ -73,7 +99,7 @@ function cloudinaryVideoFrame(videoUrl: string | null | undefined): string | nul
  */
 function videoThumb(thumbnailUrl: string | null | undefined, videoUrl: string | null | undefined): string | null {
   if (thumbnailUrl && !CLOUDINARY_VIDEO.test(thumbnailUrl)) return ogImage(thumbnailUrl)
-  return cloudinaryVideoFrame(videoUrl) || thumbnailUrl || null
+  return cloudinaryVideoFrame(videoUrl) || absoluteHttps(thumbnailUrl)
 }
 
 const isVideoUrl = (url: string) => CLOUDINARY_VIDEO.test(url) || /\.(mp4|webm|mov|avi|m4v)(\?.*)?$/i.test(url)
@@ -97,6 +123,8 @@ function renderHtml(p: SharePreview): string {
   const description = esc(p.description)
   const image = esc(p.image)
   const url = esc(p.url)
+  const mime = imageMime(p.image)
+  const sized = p.image.includes('w_1200,h_630')
   return `<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -111,10 +139,11 @@ function renderHtml(p: SharePreview): string {
 <meta property="og:description" content="${description}" />
 <meta property="og:url" content="${url}" />
 <meta property="og:image" content="${image}" />
-<meta property="og:image:secure_url" content="${image}" />
-<meta property="og:image:alt" content="${title}" />${/(w_1200,h_630)/.test(p.image) ? `
+<meta property="og:image:secure_url" content="${image}" />${mime ? `
+<meta property="og:image:type" content="${mime}" />` : ''}${sized ? `
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />` : ''}
+<meta property="og:image:alt" content="${title}" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${title}" />
 <meta name="twitter:description" content="${description}" />
@@ -178,7 +207,9 @@ export default async function shareRoutes(app: FastifyInstance) {
     const { code } = req.params as { code: string }
     const path = `/event/join/${encodeURIComponent(code)}`
     try {
-      const event = await app.prisma.event.findUnique({ where: { joinCode: code }, select: eventSelect })
+      // Avant : seul le code exact était cherché → les liens des événements PUBLICS (début de
+      // l'identifiant, ex. /event/join/CMVB4) affichaient toujours le logo générique.
+      const event = await findEventByShareCode(app.prisma, code, eventSelect)
       if (!event || event.status !== 'PUBLISHED') return send(reply, genericPreview(path))
       return send(reply, eventPreview(event, path))
     } catch (err) {

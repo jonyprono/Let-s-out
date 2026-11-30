@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { randomBytes } from 'crypto'
+import { findEventByShareCode } from '../../services/event-share-code.service'
 import { createAndSendNotification, createAndSendNotificationMany, notifyAccessTicketIssued } from '../notifications/notifications.routes'
 import { uploadBufferToCloudinary } from '../../services/cloudinary.service'
 import { EmailService } from '../../services/email.service'
@@ -1964,11 +1965,9 @@ export default async function eventsRoutes(app: FastifyInstance) {
     // SÉCURITÉ : un événement PRIVÉ ne se rejoint qu'avec son code exact. Le début de l'identifiant
     // (liens de partage /event/join/<5 caractères>) ne vaut que pour les événements PUBLICS : sinon,
     // n'importe qui ayant le lien /events/<id> d'un événement privé pouvait le rejoindre sans code.
-    const event =
-      (await app.prisma.event.findFirst({ where: { joinCode: code.toUpperCase() } })) ??
-      (await app.prisma.event.findFirst({
-        where: { isPrivate: false, id: { startsWith: code, mode: 'insensitive' } },
-      }))
+    // Même résolution que l'aperçu de partage (share.routes) : toujours le même événement
+    const found = await findEventByShareCode(app.prisma, code, { id: true })
+    const event = found ? await app.prisma.event.findUnique({ where: { id: found.id } }) : null
     if (!event) return reply.code(404).send({ error: 'Code invalide ou événement introuvable' })
     if (event.status === 'CANCELLED') return reply.code(400).send({ error: "Cet événement a été annulé." })
 

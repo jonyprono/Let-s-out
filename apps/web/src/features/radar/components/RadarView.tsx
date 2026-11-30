@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router'
 import i18n from '@/lib/i18n'
-import { Send, Ban, Flag, X, MessageCircle } from 'lucide-react'
+import { Send, Ban, Flag, X, MessageCircle, ChevronRight } from 'lucide-react'
 import { SafeImage } from '@/components/shared/SafeImage'
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge'
 import type { RadarSearchResult } from '../api'
@@ -9,8 +11,9 @@ import { useUserProfile } from '@/features/users/UserProfileContext'
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
-const MAX_AVATARS_ON_RADAR = 12
-const AVATAR_APPEAR_DELAY_MS = 150
+/** Avatars miniatures : le radar accueille jusqu'à 40 profils (le reste est dans la liste « +N ») */
+const MAX_AVATARS_ON_RADAR = 40
+const AVATAR_APPEAR_DELAY_MS = 90
 
 const TIER_TO_RING: Record<string, number> = {
   IMMEDIATE: 0,
@@ -22,7 +25,9 @@ const TIER_TO_RING: Record<string, number> = {
 
 const RING_FRACS = [0.27, 0.46, 0.63, 0.77]
 
-const AVATAR_SIZE = 40
+const AVATAR_SIZE = 30
+/** Espace minimal entre deux avatars voisins d'un même anneau */
+const AVATAR_GAP = 4
 
 /** Anneaux de recherche : décalage (s), épaisseur (px), taille fixe si « Réduire les animations » */
 const RADAR_PULSES = [
@@ -61,14 +66,20 @@ function computePositions(
     if (!items.length) continue
     const rPx = RING_FRACS[ringIdx] * radius
     const spread = 360 / items.length
+    // Anneau trop chargé pour une seule rangée : avatars en quinconce de part et d'autre du
+    // cercle (évite les superpositions quand 10 à 40 personnes sont détectées)
+    const capacity = Math.max(1, Math.floor((2 * Math.PI * rPx) / (AVATAR_SIZE + AVATAR_GAP)))
+    const stagger = items.length > capacity ? AVATAR_SIZE * 0.55 : 0
 
     items.forEach((item, i) => {
       const offset = ((hashStr(sessionId + item.id) % 30) + 30) % 30
       const angleDeg = i * spread + offset
       const angleRad = (angleDeg * Math.PI) / 180
+      // Jamais sur la pastille centrale (38 px)
+      const r = Math.max(rPx + (stagger ? (i % 2 === 0 ? -stagger : stagger) : 0), 19 + AVATAR_SIZE / 2 + 3)
       positions.push({
-        x: cx + rPx * Math.cos(angleRad),
-        y: cy + rPx * Math.sin(angleRad),
+        x: cx + r * Math.cos(angleRad),
+        y: cy + r * Math.sin(angleRad),
         result: item,
       })
     })
@@ -181,12 +192,12 @@ export function RadarView({
     if (isSearching) setSelectedProfile(null)
   }, [isSearching])
 
-  const OUTING_LABELS: Record<string, string> = {
-    SPONTANEOUS: t('radarView.sortieSpontanee'),
-    RESTAURANT_BAR: 'Restaurant ou bar',
-    SPECIFIC_EVENT: 'Evenement precis',
-    GROUP_ACTIVITY: 'Activite de groupe',
-  }
+  // Résultats mis à jour (ex. invitation envoyée) : la fiche ouverte affiche le statut à jour
+  useEffect(() => {
+    setSelectedProfile((cur) => (cur ? (results ?? []).find((r) => r.id === cur.id) ?? null : cur))
+  }, [results])
+
+  const closeSheet = useCallback(() => setSelectedProfile(null), [])
 
   return (
     <div className="flex flex-col items-center gap-4 w-full">
@@ -258,10 +269,15 @@ export function RadarView({
             const half = AVATAR_SIZE / 2
             return (
               <button key={result.id}
+                type="button"
+                data-radar-avatar=""
+                // Toucher un autre avatar : la fiche passe directement à ce profil
                 onClick={() => setSelectedProfile(sel ? null : result)}
                 disabled={isSearching}
                 tabIndex={show ? undefined : -1}
-                className="absolute focus:outline-none group"
+                aria-pressed={sel}
+                // !min-* : annule le minimum global de 44 px des boutons ; zone de toucher élargie (after)
+                className="absolute !min-w-0 !min-h-0 !block p-0 cursor-pointer focus:outline-none group after:absolute after:-inset-1 after:content-['']"
                 style={{
                   // Pendant le scan : affichage seul (fiche ouverte à la fin du scan)
                   pointerEvents: isSearching || !show ? 'none' : undefined,
@@ -274,20 +290,22 @@ export function RadarView({
                 }}
                 aria-label={t('radarView.profilDe', { v0: result.displayName })}
               >
-                <div className={`relative w-full h-full rounded-full overflow-hidden shadow-md border-2 transition-all duration-200 ${sel ? 'border-[#FF7A00] scale-110 shadow-[#FF7A00]/40' : 'border-white dark:border-gray-600 group-hover:border-[#FF7A00]/70 group-hover:scale-110'}`}>
+                {/* Avatar sélectionné : halo orange pulsé */}
+                {sel && <span className="absolute -inset-1.5 rounded-full bg-[#FF7A00]/30 animate-ping pointer-events-none" aria-hidden="true" />}
+                <div className={`relative w-full h-full rounded-full overflow-hidden shadow-sm border-[1.5px] transition-transform duration-150 group-active:scale-95 ${sel ? 'border-white ring-2 ring-[#FF7A00] ring-offset-2 ring-offset-gray-50 dark:ring-offset-[#0f0f0f] scale-110' : 'border-white dark:border-gray-600 group-hover:border-[#FF7A00]/70'}`}>
                   {result.avatarUrl ? (
                     <SafeImage src={result.avatarUrl} alt={result.displayName} className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-sm font-bold text-gray-500 dark:text-gray-300">
+                    <div className="w-full h-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-[11px] font-bold text-gray-500 dark:text-gray-300">
                       {result.displayName?.[0]?.toUpperCase() || 'O'}
                     </div>
                   )}
-                  {result.isVerified && (
-                    <div className="absolute -bottom-0.5 -right-0.5 rounded-full bg-white dark:bg-gray-900 p-0.5 flex items-center justify-center">
-                      <VerifiedBadge size={13} />
-                    </div>
-                  )}
                 </div>
+                {result.isVerified && (
+                  <span className="absolute -bottom-1 -right-1 rounded-full bg-white dark:bg-gray-900 p-[1px] flex items-center justify-center pointer-events-none">
+                    <VerifiedBadge size={11} />
+                  </span>
+                )}
               </button>
             )
           })}
@@ -335,98 +353,22 @@ export function RadarView({
         </div>
       </div>
 
-      {/* ── Fiche apercu profil ───────────────────────────────────────────────── */}
-      {selectedProfile && (
-        <div className="w-full bg-white dark:bg-[#1A1A1A] rounded-2xl border border-gray-100 dark:border-gray-800 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-          <div className="relative h-14 bg-gradient-to-r from-[#FF7A00]/20 via-orange-50 to-transparent dark:from-[#FF7A00]/10 dark:via-[#222] dark:to-[#1A1A1A]">
-            <div className="absolute left-4 bottom-0 translate-y-1/2 z-10">
-              <button
-                type="button"
-                onClick={() => openUserProfile(selectedProfile.id)}
-                className="relative block rounded-full focus:outline-none active:scale-95 transition-transform"
-                aria-label={t('radarView.profilDe', { v0: selectedProfile.displayName })}
-              >
-                <div className="w-14 h-14 rounded-full border-2 border-white dark:border-[#1A1A1A] overflow-hidden shadow-md bg-gray-200 dark:bg-gray-700">
-                  {selectedProfile.avatarUrl ? (
-                    <SafeImage src={selectedProfile.avatarUrl} alt={selectedProfile.displayName} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xl font-bold text-gray-400">
-                      {selectedProfile.displayName?.[0]?.toUpperCase() || 'O'}
-                    </div>
-                  )}
-                </div>
-                {selectedProfile.isVerified && (
-                  <div className="absolute -bottom-0.5 -right-0.5 rounded-full bg-white dark:bg-[#1A1A1A] p-0.5 flex items-center justify-center">
-                    <VerifiedBadge size={16} />
-                  </div>
-                )}
-              </button>
-            </div>
-            <button onClick={() => setSelectedProfile(null)}
-              className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center hover:bg-black/20 transition-colors">
-              <X className="w-4 h-4 text-gray-700 dark:text-gray-300" />
-            </button>
-          </div>
-
-          <div className="pt-9 px-4 pb-4 space-y-3">
-            <div>
-              <button
-                type="button"
-                onClick={() => openUserProfile(selectedProfile.id)}
-                className="block text-left font-bold text-sm text-gray-900 dark:text-white hover:underline focus:outline-none"
-              >
-                <span>{selectedProfile.displayName}</span>
-              </button>
-              <p className="text-[11px] text-[#FF7A00] font-medium mt-0.5">{selectedProfile.proximity}</p>
-            </div>
-
-            {selectedProfile.outingType && (
-              <span className="inline-block text-[11px] font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-2.5 py-0.5 rounded-full">
-                {OUTING_LABELS[selectedProfile.outingType] || selectedProfile.outingType}
-              </span>
-            )}
-
-            <div className="flex items-center gap-2 pt-1">
-              {selectedProfile.inviteStatus === 'PENDING' ? (
-                <span className="flex-1 text-center text-xs font-semibold text-orange-500 bg-orange-50 dark:bg-orange-950/30 px-3 py-2 rounded-full">
-                  <span>{t('radarView.demandeEnvoyee')}</span>
-                </span>
-              ) : selectedProfile.inviteStatus === 'ACCEPTED' ? (
-                <button className="flex-1 py-2 rounded-full bg-green-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow">
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  Discuter
-                </button>
-              ) : selectedProfile.canInvite ? (
-                <button
-                  onClick={() => { setSelectedProfile(null); onSendInvite(selectedProfile) }}
-                  className="flex-1 py-2 rounded-full bg-[#FF7A00] text-white text-xs font-bold hover:bg-[#E06C00] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-md shadow-[#FF7A00]/25"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{t('radarView.envoyerUneInvitation')}</span>
-                </button>
-              ) : <div className="flex-1" />}
-
-              <button
-                onClick={() => { setSelectedProfile(null); onBlockUser(selectedProfile.id, selectedProfile.displayName) }}
-                className="w-9 h-9 rounded-full bg-red-50 dark:bg-red-950/30 flex items-center justify-center text-red-500 hover:bg-red-100 active:scale-95 transition-all"
-                aria-label={t('radarView.bloquer', { v0: selectedProfile.displayName })}>
-                <Ban className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => { setSelectedProfile(null); onReportUser(selectedProfile.id) }}
-                className="w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 hover:bg-gray-200 active:scale-95 transition-all"
-                aria-label={t('radarView.signaler', { v0: selectedProfile.displayName })}>
-                <Flag className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* ── Aperçu rapide (fiche flottante en bas de l'écran, sans quitter le radar) ── */}
+      {selectedProfile && !isSearching && (
+        <RadarProfileSheet
+          profile={selectedProfile}
+          onClose={closeSheet}
+          onOpenProfile={(id) => { closeSheet(); openUserProfile(id) }}
+          onSendInvite={(p) => { closeSheet(); onSendInvite(p) }}
+          onBlockUser={(id, name) => { closeSheet(); onBlockUser(id, name) }}
+          onReportUser={(id) => { closeSheet(); onReportUser(id) }}
+        />
       )}
 
       {/* Compteur */}
       {hasResults && (
         <p className="text-xs text-gray-400 dark:text-gray-500 text-center">
-          <span className="text-[#FF7A00] font-bold">{allResults.length}</span>{' '}
+          {/* Le nombre est déjà dans le texte traduit (« 30 Outsters à proximité… ») : pas de doublon */}
           <span>{i18n.t('radarView.nearbyHint', { count: allResults.length })}</span>
         </p>
       )}
@@ -465,5 +407,156 @@ export function RadarView({
         </div>
       )}
     </div>
+  )
+}
+
+// ─── Aperçu rapide d'un profil touché sur le radar ────────────────────────────
+
+const OUTING_KEYS: Record<string, string> = {
+  SPONTANEOUS: 'radarView.outing.SPONTANEOUS',
+  RESTAURANT_BAR: 'radarView.outing.RESTAURANT_BAR',
+  SPECIFIC_EVENT: 'radarView.outing.SPECIFIC_EVENT',
+  GROUP_ACTIVITY: 'radarView.outing.GROUP_ACTIVITY',
+}
+
+function RadarProfileSheet({ profile, onClose, onOpenProfile, onSendInvite, onBlockUser, onReportUser }: {
+  profile: RadarSearchResult
+  onClose: () => void
+  onOpenProfile: (userId: string) => void
+  onSendInvite: (profile: RadarSearchResult) => void
+  onBlockUser: (id: string, name: string) => void
+  onReportUser: (id: string) => void
+}) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const sheetRef = useRef<HTMLDivElement>(null)
+
+  // Fermeture : toucher à côté (sauf un autre avatar du radar, qui change de profil) ou Échap
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null
+      if (!target || sheetRef.current?.contains(target)) return
+      if (target.closest('[data-radar-avatar]')) return
+      onClose()
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+
+  const distance = profile.proximityTier ? t(`radarView.tier.${profile.proximityTier}`) : profile.proximity
+  const outingKey = profile.outingType ? OUTING_KEYS[profile.outingType] : undefined
+
+  return createPortal(
+    <div
+      ref={sheetRef}
+      role="dialog"
+      aria-label={t('radarView.profilDe', { v0: profile.displayName })}
+      className="fixed inset-x-0 bottom-0 z-[200] mx-auto w-full max-w-lg px-3 animate-in slide-in-from-bottom fade-in duration-200"
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
+    >
+      <div key={profile.id} className="relative bg-white dark:bg-[#1A1A1A] rounded-3xl border border-gray-100 dark:border-gray-800 shadow-2xl p-4 animate-in fade-in duration-150">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('radarView.fermer')}
+          className="absolute top-3 right-3 !min-w-0 !min-h-0 w-8 h-8 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center text-gray-600 dark:text-gray-300 active:scale-95"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="flex items-center gap-3 pr-9">
+          <button
+            type="button"
+            onClick={() => onOpenProfile(profile.id)}
+            className="relative !min-w-0 !min-h-0 shrink-0 rounded-full active:scale-95 transition-transform"
+            aria-label={t('radarView.voirLeProfilComplet')}
+          >
+            <span className="block w-14 h-14 rounded-full overflow-hidden border-2 border-[#FF7A00] bg-gray-200 dark:bg-gray-700">
+              {profile.avatarUrl ? (
+                <SafeImage src={profile.avatarUrl} alt={profile.displayName} className="w-full h-full object-cover" />
+              ) : (
+                <span className="w-full h-full flex items-center justify-center text-xl font-bold text-gray-400">
+                  {profile.displayName?.[0]?.toUpperCase() || 'O'}
+                </span>
+              )}
+            </span>
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1 font-bold text-[15px] text-gray-900 dark:text-white">
+              <span className="truncate">{profile.displayName}</span>
+              {profile.isVerified && <VerifiedBadge size={15} />}
+            </p>
+            <p className="text-[12px] font-medium text-[#FF7A00] mt-0.5"><span>{distance}</span></p>
+            {outingKey && (
+              <span className="inline-block mt-1.5 text-[11px] font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-2.5 py-0.5 rounded-full">
+                <span>{t(outingKey)}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 mt-4">
+          {profile.inviteStatus === 'PENDING' ? (
+            <span className="flex-1 text-center text-[13px] font-semibold text-orange-500 bg-orange-50 dark:bg-orange-950/30 px-3 py-2.5 rounded-full">
+              <span>{t('radarView.demandeEnvoyee')}</span>
+            </span>
+          ) : profile.inviteStatus === 'ACCEPTED' ? (
+            <button
+              type="button"
+              onClick={() => { onClose(); navigate('/messages') }}
+              className="flex-1 py-2.5 rounded-full bg-green-500 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 shadow active:scale-95 transition-transform"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>{t('radarView.discuter')}</span>
+            </button>
+          ) : profile.inviteStatus === 'DECLINED' && !profile.canInvite ? (
+            <span className="flex-1 text-center text-[13px] font-semibold text-gray-400 px-3 py-2.5">
+              <span>{t('radarView.invitationDeclinee')}</span>
+            </span>
+          ) : profile.canInvite ? (
+            <button
+              type="button"
+              onClick={() => onSendInvite(profile)}
+              className="flex-1 py-2.5 rounded-full bg-[#FF7A00] text-white text-[13px] font-bold hover:bg-[#E06C00] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-md shadow-[#FF7A00]/25"
+            >
+              <Send className="w-4 h-4" />
+              <span>{t('radarView.envoyerUneInvitation')}</span>
+            </button>
+          ) : <div className="flex-1" />}
+
+          <button
+            type="button"
+            onClick={() => onBlockUser(profile.id, profile.displayName)}
+            className="w-10 h-10 rounded-full bg-red-50 dark:bg-red-950/30 flex items-center justify-center text-red-500 active:scale-95 transition-all"
+            aria-label={t('radarView.bloquer', { v0: profile.displayName })}
+          >
+            <Ban className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onReportUser(profile.id)}
+            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 active:scale-95 transition-all"
+            aria-label={t('radarView.signaler', { v0: profile.displayName })}
+          >
+            <Flag className="w-4 h-4" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onOpenProfile(profile.id)}
+          className="mt-2 w-full !min-h-0 py-2 flex items-center justify-center gap-0.5 text-[12px] font-medium text-gray-500 dark:text-gray-400 hover:text-[#FF7A00]"
+        >
+          <span>{t('radarView.voirLeProfilComplet')}</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>,
+    document.body,
   )
 }
