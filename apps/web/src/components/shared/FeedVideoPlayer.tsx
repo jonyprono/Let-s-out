@@ -436,7 +436,7 @@ export function FeedVideoPlayer({
         </div>
       </div>
 
-      {/* Floating Agrandir Button (when onExpand provided) */}
+      {/* Bouton « agrandir » flottant (icône seule ; libellé pour les lecteurs d'écran) */}
       {onExpand && (
         <button
           type="button"
@@ -445,10 +445,11 @@ export function FeedVideoPlayer({
             if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
             onExpand(videoRef.current?.currentTime ?? 0);
           }}
-          className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1 rounded-full bg-black/70 border border-white/20 text-white text-[11px] font-semibold flex items-center gap-1.5 active:scale-95 transition-all shadow-md hover:bg-black/80"
+          title={t('feedVideo.expandFull')}
+          aria-label={t('feedVideo.expandFull')}
+          className="absolute top-2.5 right-2.5 z-20 !min-w-0 !min-h-0 w-8 h-8 rounded-full bg-black/70 border border-white/20 text-white flex items-center justify-center active:scale-95 transition-all shadow-md hover:bg-black/80 after:absolute after:-inset-1.5 after:content-['']"
         >
-          <Maximize className="w-3 h-3" />
-          <span>{t('feedVideo.expand')}</span>
+          <Maximize className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
     </div>

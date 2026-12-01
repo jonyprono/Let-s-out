@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
@@ -8,10 +8,10 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { auth } from '@/lib/firebase'
 import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'firebase/auth'
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication'
 import { Capacitor } from '@capacitor/core'
 import { useAuthStore } from '@/stores/auth.store'
 import { useTranslation } from 'react-i18next'
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
 
 interface WalletPinManagerProps {
   onVerified?: (token: string) => void
@@ -148,13 +148,16 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
           }
 
           if (Capacitor.isNativePlatform()) {
-            const listener = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
-              setNativeVerificationId(event.verificationId)
-            })
-            await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: user.phone })
+            // Attend la vraie issue de l'envoi : un échec lève une erreur (→ secours ci-dessous)
+            const res = await requestNativeSmsCode(user.phone)
+            if (res.kind === 'autoVerified') {
+              // Numéro validé automatiquement (Android) : réinitialisation directe
+              verifyOtpMutation.mutate({ idToken: res.idToken })
+              return
+            }
+            setNativeVerificationId(res.verificationId)
             setStep('RESET_OTP')
             setError(null)
-            setTimeout(() => listener.remove(), 60000)
           } else {
             window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-wallet', { size: 'invisible' })
             const confirmation = await signInWithPhoneNumber(auth, user.phone, window.recaptchaVerifier)
@@ -162,12 +165,24 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
             setStep('RESET_OTP')
             setError(null)
           }
-        } catch (err: any) {
+        } catch (err: unknown) {
           console.error('Firebase sending error:', err)
-          toast.error(err.message || t('wallet.pin.smsSendError'))
+          const reason = t(phoneSmsErrorKey(err))
           if (window.recaptchaVerifier) {
             try { window.recaptchaVerifier.clear() } catch {}
             window.recaptchaVerifier = undefined
+          }
+          // Secours : le serveur n'envoie pas de SMS lui-même → nouveau code par WhatsApp
+          setConfirmationResult(null)
+          setNativeVerificationId('')
+          try {
+            await apiClient.post('/wallet/pin/reset/request-otp', { password: variables.pwd, channel: 'whatsapp' })
+            setCurrentChannel('whatsapp')
+            toast.info(t('phoneAuth.fallbackWhatsapp', { reason }))
+            setStep('RESET_OTP')
+            setError(null)
+          } catch {
+            toast.error(t('phoneAuth.fallbackFailed', { reason }))
           }
         } finally {
           setIsFirebaseSending(false)
@@ -197,29 +212,41 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
     }
   })
 
+  // Verrou anti double-soumission de la vérification Firebase
+  const verifyingRef = useRef(false)
+
+  // Android : validation automatique du SMS pendant l'écran de saisie du code → réinitialisation directe
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || step !== 'RESET_OTP' || currentChannel !== 'sms' || !nativeVerificationId) return
+    return watchNativeAutoVerification((token) => {
+      if (verifyingRef.current || verifyOtpMutation.isPending) return
+      verifyOtpMutation.mutate({ idToken: token })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, currentChannel, nativeVerificationId])
+
   const handleVerifyOtp = async () => {
     if (otp.length < 6) return
-    
+    if (verifyingRef.current || verifyOtpMutation.isPending) return
+
     if (currentChannel === 'sms' && (confirmationResult || nativeVerificationId)) {
+      verifyingRef.current = true
       setIsFirebaseVerifying(true)
       try {
         if (Capacitor.isNativePlatform() && nativeVerificationId) {
-          await FirebaseAuthentication.confirmVerificationCode({
-            verificationId: nativeVerificationId,
-            verificationCode: otp,
-          })
-          const tokenResult = await FirebaseAuthentication.getIdToken()
-          if (tokenResult.token) {
-            verifyOtpMutation.mutate({ idToken: tokenResult.token })
-          }
+          // Accepte aussi le cas où Android a déjà validé (et consommé) ce code automatiquement
+          const token = await confirmNativeSmsCode(nativeVerificationId, otp, user?.phone ?? '')
+          verifyOtpMutation.mutate({ idToken: token })
         } else if (confirmationResult) {
           const result = await confirmationResult.confirm(otp)
           const token = await result.user.getIdToken()
           verifyOtpMutation.mutate({ idToken: token })
         }
-      } catch (err: any) {
-        toast.error(t('wallet.pin.incorrectCode'))
+      } catch (err: unknown) {
+        console.warn('[SMS] Confirmation du code refusée :', err)
+        toast.error(t(phoneSmsVerifyErrorKey(err)))
       } finally {
+        verifyingRef.current = false
         setIsFirebaseVerifying(false)
       }
     } else {

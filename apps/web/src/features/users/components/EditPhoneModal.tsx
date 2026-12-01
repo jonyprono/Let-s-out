@@ -9,10 +9,10 @@ import { useSendOtp, useCheckOtp } from '@/features/auth/hooks/useAuth';
 import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { Capacitor } from '@capacitor/core';
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { COUNTRIES, Country } from '@/lib/countries';
 import { PhoneInputField } from '@/components/shared/PhoneInputField';
 import { usePhoneFormatter } from '@/lib/usePhoneFormatter';
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
 
 declare global {
   interface Window { recaptchaVerifier: any; }
@@ -92,15 +92,18 @@ export function EditPhoneModal({ onClose }: Props) {
       }
 
       if (Capacitor.isNativePlatform()) {
-        const listener = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
-          setNativeVerificationId(event.verificationId);
-          setLastCodeVia('firebase');
-        });
-        await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: fullPhone });
+        // Attend la vraie issue de l'envoi : un échec lève une erreur (→ secours ci-dessous)
+        const res = await requestNativeSmsCode(fullPhone);
+        if (res.kind === 'autoVerified') {
+          // Numéro validé automatiquement (Android) : enregistrement direct
+          void savePhoneAfterVerification({ idToken: res.idToken });
+          return;
+        }
+        setNativeVerificationId(res.verificationId);
+        setLastCodeVia('firebase');
         setStep(2);
         setCountdown(59);
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
-        setTimeout(() => listener.remove(), 60000);
       } else {
         window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-phone-edit', { size: 'invisible' });
         const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier);
@@ -110,8 +113,9 @@ export function EditPhoneModal({ onClose }: Props) {
         setCountdown(59);
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Firebase phone send error:', err);
+      const reason = t(phoneSmsErrorKey(err));
       if (window.recaptchaVerifier) {
         try { window.recaptchaVerifier.clear(); } catch {}
         window.recaptchaVerifier = undefined;
@@ -119,15 +123,17 @@ export function EditPhoneModal({ onClose }: Props) {
       setConfirmationResult(null);
       setNativeVerificationId('');
       setLastCodeVia('backend');
-      sendOtp({ target: fullPhone, type: 'phone', channel: 'sms' }, {
+      // Secours : le serveur n'envoie pas de SMS lui-même → code envoyé par WhatsApp
+      sendOtp({ target: fullPhone, type: 'phone', channel: 'whatsapp' }, {
         onSuccess: () => {
+          toast.info(t('phoneAuth.fallbackWhatsapp', { reason }));
           setStep(2);
           setCountdown(59);
           setTimeout(() => otpRefs.current[0]?.focus(), 100);
         },
         onError: (e: any) => {
           if (e?.response?.status === 429) toast.error(t('editPhoneModal.tropDeTentativesAttendezAvant'));
-          else toast.error(e?.response?.data?.message || t('editPhoneModal.erreurLorsDeLEnvoi'));
+          else toast.error(t('phoneAuth.fallbackFailed', { reason }));
         }
       });
     } finally {
@@ -135,45 +141,78 @@ export function EditPhoneModal({ onClose }: Props) {
     }
   };
 
+  // Verrous : une seule vérification et un seul enregistrement du numéro à la fois
+  const verifyingRef = useRef(false);
+  const savingRef = useRef(false);
+
+  /**
+   * Enregistre le numéro avec sa PREUVE, vérifiée par le serveur : jeton Firebase (SMS, saisie ou
+   * validation automatique Android) ou code reçu (secours WhatsApp).
+   */
+  const savePhoneAfterVerification = async (proof: { idToken: string } | { code: string }) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setIsPatching(true);
+    try {
+      await apiClient.patch('/users/me/phone', { phone: fullPhone, ...proof });
+      await refreshUser();
+      toast.success(t('editPhoneModal.success'));
+      onClose();
+    } catch (err: unknown) {
+      const apiError = (err as { response?: { data?: { error?: string } } }).response?.data?.error;
+      toast.error(apiError || t('editPhoneModal.erreurLorsDeLaMise'));
+    } finally {
+      savingRef.current = false;
+      setIsPatching(false);
+    }
+  };
+
+  // Android : validation automatique du SMS pendant l'écran de saisie du code → enregistrement direct
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || step !== 2 || lastCodeVia !== 'firebase' || !nativeVerificationId) return;
+    return watchNativeAutoVerification((idToken) => {
+      if (verifyingRef.current) return;
+      void savePhoneAfterVerification({ idToken });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, lastCodeVia, nativeVerificationId]);
+
   const handleVerifyOtp = async () => {
     const codeStr = otp.join('');
     if (codeStr.length < 6) return;
 
     const useFirebasePath = lastCodeVia === 'firebase' && (confirmationResult || nativeVerificationId);
     if (useFirebasePath) {
+      if (verifyingRef.current) return;
+      verifyingRef.current = true;
       setIsFirebaseVerifying(true);
+      let idToken = '';
       try {
         if (Capacitor.isNativePlatform() && nativeVerificationId) {
-          await FirebaseAuthentication.confirmVerificationCode({
-            verificationId: nativeVerificationId,
-            verificationCode: codeStr,
-          });
+          // Accepte aussi le cas où Android a déjà validé (et consommé) ce code automatiquement
+          idToken = await confirmNativeSmsCode(nativeVerificationId, codeStr, fullPhone);
         } else if (confirmationResult) {
-          await confirmationResult.confirm(codeStr);
+          const credential = await confirmationResult.confirm(codeStr);
+          idToken = await credential.user.getIdToken();
         }
-        // Firebase verified — patch backend
-        setIsPatching(true);
-        await apiClient.patch('/users/me/phone', { phone: fullPhone });
-        await refreshUser();
-        toast.success(t('editPhoneModal.success') || t('editPhoneModal.success'));
-        onClose();
-      } catch (err: any) {
-        if (err.response?.data?.error) {
-          toast.error(err.response.data.error);
-        } else {
-          toast.error(t('editPhoneModal.codeInvalideOuExpire'));
-        }
+      } catch (err: unknown) {
+        console.warn('[SMS] Confirmation du code refusée :', err);
+        toast.error(t(phoneSmsVerifyErrorKey(err)));
+        return;
       } finally {
+        verifyingRef.current = false;
         setIsFirebaseVerifying(false);
-        setIsPatching(false);
       }
+      // Firebase verified — patch backend avec le jeton (vérifié côté serveur)
+      if (idToken) await savePhoneAfterVerification({ idToken });
     } else {
       // Fallback OTP flow (backend)
       checkOtp({ target: fullPhone, code: codeStr }, {
         onSuccess: async () => {
           setIsPatching(true);
           try {
-            await apiClient.patch('/users/me/phone', { phone: fullPhone });
+            // Le serveur vérifie et consomme ce code (preuve de possession du numéro)
+            await apiClient.patch('/users/me/phone', { phone: fullPhone, code: codeStr });
             await refreshUser();
             toast.success(t('editPhoneModal.success') || t('editPhoneModal.success'));
             onClose();
@@ -198,12 +237,13 @@ export function EditPhoneModal({ onClose }: Props) {
         window.recaptchaVerifier = undefined;
       }
       if (Capacitor.isNativePlatform()) {
-        const listener = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
-          setNativeVerificationId(event.verificationId);
-          setLastCodeVia('firebase');
-        });
-        await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: fullPhone });
-        setTimeout(() => listener.remove(), 60000);
+        const res = await requestNativeSmsCode(fullPhone);
+        if (res.kind === 'autoVerified') {
+          void savePhoneAfterVerification({ idToken: res.idToken });
+          return;
+        }
+        setNativeVerificationId(res.verificationId);
+        setLastCodeVia('firebase');
         setCountdown(59);
         toast.success(t('editPhoneModal.codeRenvoyeParSms'));
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
@@ -216,14 +256,15 @@ export function EditPhoneModal({ onClose }: Props) {
         toast.success(t('editPhoneModal.codeRenvoyeParSms'));
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
       }
-    } catch {
+    } catch (err: unknown) {
+      const reason = t(phoneSmsErrorKey(err));
       if (window.recaptchaVerifier) { try { window.recaptchaVerifier.clear(); } catch {} window.recaptchaVerifier = undefined; }
       setConfirmationResult(null);
       setNativeVerificationId('');
       setLastCodeVia('backend');
-      sendOtp({ target: fullPhone, type: 'phone', channel: 'sms' }, {
-        onSuccess: () => { setCountdown(59); toast.success(t('editPhoneModal.codeRenvoye')); setTimeout(() => otpRefs.current[0]?.focus(), 100); },
-        onError: () => toast.error(t('editPhoneModal.impossibleDeRenvoyerLeCode')),
+      sendOtp({ target: fullPhone, type: 'phone', channel: 'whatsapp' }, {
+        onSuccess: () => { setCountdown(59); toast.info(t('phoneAuth.fallbackWhatsapp', { reason })); setTimeout(() => otpRefs.current[0]?.focus(), 100); },
+        onError: () => toast.error(t('phoneAuth.fallbackFailed', { reason })),
       });
     } finally {
       setIsFirebaseSending(false);

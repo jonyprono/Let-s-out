@@ -18,6 +18,9 @@ import {
   type BirthDateCheck,
 } from '../../services/signup-policy.service'
 
+/** Durée de validité d'une preuve Firebase (connexion par SMS) pour changer de numéro */
+const PHONE_PROOF_MAX_AGE_S = Number(process.env.PHONE_PROOF_MAX_AGE_S) || 15 * 60
+
 async function getDetailedStats(app: FastifyInstance, userId: string) {
   const events = await app.prisma.event.findMany({
     where: { creatorId: userId },
@@ -544,21 +547,53 @@ export default async function usersRoutes(app: FastifyInstance) {
   })
 
   // Update phone
-  app.patch('/me/phone', async (req, reply) => {
+  // Le numéro n'est enregistré qu'avec une PREUVE de possession vérifiée ici, côté serveur (avant :
+  // n'importe quel compte connecté pouvait s'attribuer n'importe quel numéro en appelant l'API) :
+  //   - idToken : jeton Firebase obtenu par SMS — signature vérifiée, numéro du jeton identique au
+  //     nouveau numéro, connexion de moins de PHONE_PROOF_MAX_AGE_S (un vieux jeton ne sert pas) ;
+  //   - code    : code OTP reçu sur ce numéro (secours WhatsApp) — vérifié et consommé (usage unique).
+  app.patch('/me/phone', {
+    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+  }, async (req, reply) => {
     const { sub } = req.user as { sub: string }
-    const schema = z.object({ phone: z.string().min(6) })
+    const schema = z.object({
+      phone: z.string().transform((v) => v.replace(/[\s.()-]/g, '')).pipe(z.string().regex(/^\+\d{6,15}$/)),
+      idToken: z.string().min(20).optional(),
+      code: z.string().regex(/^\d{6}$/).optional(),
+    })
 
     const result = schema.safeParse(req.body)
-    if (!result.success) return reply.code(400).send({ error: 'Numéro invalide' })
+    if (!result.success) return reply.code(400).send({ error: 'Numéro invalide', code: 'INVALID_INPUT' })
+    const { phone, idToken, code } = result.data
+    if (!idToken && !code) {
+      return reply.code(400).send({ error: 'Vérification du numéro requise.', code: 'PHONE_PROOF_REQUIRED' })
+    }
 
-    const existing = await app.prisma.user.findUnique({ where: { phone: result.data.phone } })
+    const existing = await app.prisma.user.findUnique({ where: { phone } })
     if (existing && existing.id !== sub) {
       return reply.code(409).send({ error: 'Ce numéro est déjà utilisé' })
     }
 
+    const authService = new AuthService(app.prisma, app.redis)
+    if (idToken) {
+      const { decoded } = await authService.verifyAndDecodeGoogleToken(idToken)
+      const tokenPhone = decoded?.phone_number?.replace(/[\s.()-]/g, '')
+      const ageS = decoded ? Math.floor(Date.now() / 1000) - decoded.auth_time : Infinity
+      if (!decoded || tokenPhone !== phone || ageS > PHONE_PROOF_MAX_AGE_S) {
+        return reply.code(400).send({ error: 'Vérification du numéro invalide ou expirée.', code: 'PHONE_PROOF_INVALID' })
+      }
+    } else if (code) {
+      // Vérification + consommation du code (usage unique, compteur de tentatives de verifyOtp)
+      const otpValid = await authService.verifyOtp(phone, code)
+      if (!otpValid) {
+        return reply.code(400).send({ error: 'Code invalide ou expiré.', code: 'OTP_INVALID' })
+      }
+      await authService.consumeVerifiedSession(phone)
+    }
+
     const updated = await app.prisma.user.update({
       where: { id: sub },
-      data: { phone: result.data.phone }
+      data: { phone }
     })
 
     return reply.send({ success: true, phone: updated.phone })

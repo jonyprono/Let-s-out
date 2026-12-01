@@ -3184,7 +3184,6 @@
     "error": "Something went wrong. Please try again."
   },
   "feedVideo": {
-    "expand": "Expand",
     "expandFull": "Expand (full screen)",
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
@@ -3192,5 +3191,17 @@
     "unmute": "Unmute",
     "play": "Play",
     "pause": "Pause"
+  },
+  "phoneAuth": {
+    "reasonRegion": "Text messages are not available for this country yet.",
+    "reasonInvalidNumber": "This phone number is not valid.",
+    "reasonTooMany": "Too many code requests. Please try again in a few minutes.",
+    "reasonNetwork": "Unstable connection: the text message could not be sent.",
+    "reasonTimeout": "The text message is taking too long to send.",
+    "reasonGeneric": "The text message could not be sent.",
+    "fallbackWhatsapp": "{{reason}} We sent you the code on WhatsApp.",
+    "fallbackFailed": "{{reason}} Please try again shortly or choose WhatsApp.",
+    "codeInvalid": "Incorrect code. Check the code you received by text message and try again.",
+    "codeExpired": "This code has expired. Tap “Resend code” to get a new one."
   }
 }

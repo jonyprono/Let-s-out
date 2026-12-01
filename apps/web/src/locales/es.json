@@ -3188,7 +3188,6 @@
     "error": "Se ha producido un error. Inténtalo de nuevo."
   },
   "feedVideo": {
-    "expand": "Ampliar",
     "expandFull": "Ampliar (pantalla completa)",
     "fullscreen": "Pantalla completa",
     "exitFullscreen": "Salir de pantalla completa",
@@ -3196,5 +3195,17 @@
     "unmute": "Activar el sonido",
     "play": "Reproducir",
     "pause": "Pausa"
+  },
+  "phoneAuth": {
+    "reasonRegion": "Los SMS aún no están disponibles para este país.",
+    "reasonInvalidNumber": "Este número de teléfono no es válido.",
+    "reasonTooMany": "Demasiadas solicitudes de código. Inténtalo de nuevo en unos minutos.",
+    "reasonNetwork": "Conexión inestable: no se pudo enviar el SMS.",
+    "reasonTimeout": "El SMS está tardando demasiado en enviarse.",
+    "reasonGeneric": "No se pudo enviar el SMS.",
+    "fallbackWhatsapp": "{{reason}} Te hemos enviado el código por WhatsApp.",
+    "fallbackFailed": "{{reason}} Inténtalo de nuevo en un momento o elige WhatsApp.",
+    "codeInvalid": "Código incorrecto. Revisa el código recibido por SMS e inténtalo de nuevo.",
+    "codeExpired": "Este código ha caducado. Pulsa «Reenviar el código» para recibir uno nuevo."
   }
 }

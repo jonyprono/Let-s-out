@@ -72,5 +72,12 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Notifications silencieuses : Firebase Auth vérifie l'app par un push APNs invisible avant
+	     d'envoyer le SMS. Sans ce mode, iOS ne transmet pas ce push et Firebase affiche à la place
+	     une page reCAPTCHA. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 </dict>
 </plist>

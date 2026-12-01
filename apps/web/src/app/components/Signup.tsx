@@ -57,6 +57,7 @@ import { useSignupIntroStore, hasCompletedSignupIntro } from '@/stores/signup-in
 import { ProgressBar } from '@/components/ui/progress-bar'
 import { otpLogger, googleAuthLogger } from '@/lib/auth-logger'
 import { useTranslation } from 'react-i18next'
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
 
 const INTERESTS_LIST = [
   'Social',
@@ -337,6 +338,21 @@ export function Signup({ onBack }: SignupProps) {
     })
   }
 
+  // Verrou anti double-soumission (bouton + touche Entrée) de la vérification Firebase
+  const verifyingRef = useRef(false)
+
+  // Android : le SMS peut être lu et validé automatiquement PENDANT l'écran de saisie du code (le
+  // code est alors consommé côté natif) → on passe directement à l'étape suivante.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || step !== 2 || method === 'email' || lastCodeVia !== 'firebase' || !nativeVerificationId) return
+    return watchNativeAutoVerification((token) => {
+      if (verifyingRef.current) return
+      otpLogger.verifySuccess()
+      setIdToken(token)
+      setStep(FIRST_PROFILE_STEP)
+    })
+  }, [step, method, lastCodeVia, nativeVerificationId])
+
   const handleNext = async () => {
     if (step === 1 && method === 'email') {
       if (!normalizedEmail) return
@@ -374,15 +390,19 @@ export function Signup({ onBack }: SignupProps) {
             otpLogger.sendStart(fullPhone, 'sms')
             if (Capacitor.isNativePlatform()) {
               otpLogger.sendRequest('sms')
-              const listener = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
-                otpLogger.sendSuccess('sms', `verificationId reçu: ${event.verificationId?.slice(0, 20)}...`)
-                setNativeVerificationId(event.verificationId)
-                setLastCodeVia('firebase')
-              })
-              await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: fullPhone })
+              // Attend la vraie issue de l'envoi (code envoyé / validé / échec) : un échec lève une erreur
+              const res = await requestNativeSmsCode(fullPhone)
+              if (res.kind === 'autoVerified') {
+                // Android a validé le numéro tout seul : pas de code à saisir
+                otpLogger.sendSuccess('sms', 'Numéro validé automatiquement')
+                setLastCodeVia('firebase'); setIdToken(res.idToken); setStep(FIRST_PROFILE_STEP)
+                return
+              }
+              otpLogger.sendSuccess('sms', `verificationId reçu: ${res.verificationId.slice(0, 20)}...`)
+              setNativeVerificationId(res.verificationId)
+              setLastCodeVia('firebase')
               setStep(2); setCountdown(59)
               setTimeout(() => otpRefs.current[0]?.focus(), 100)
-              setTimeout(() => listener.remove(), 60000)
             } else {
               if (!window.recaptchaVerifier) {
                 window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', { size: 'invisible' })
@@ -395,26 +415,29 @@ export function Signup({ onBack }: SignupProps) {
               setStep(2); setCountdown(59)
               setTimeout(() => otpRefs.current[0]?.focus(), 100)
             }
-          } catch (err: any) {
+          } catch (err: unknown) {
             otpLogger.sendError(err)
-            toast.error(`[Firebase Error] ${err?.message || err}`)
+            // Message clair (traduit) à la place du texte technique de Firebase
+            const reason = t(phoneSmsErrorKey(err))
+            if (!Capacitor.isNativePlatform() && window.recaptchaVerifier) { try { window.recaptchaVerifier.clear() } catch {} window.recaptchaVerifier = undefined }
             // CRITICAL: Clear ALL Firebase state before falling back to backend
             // Leaving stale nativeVerificationId or confirmationResult would cause
             // the verification step to use Firebase even though code came from backend
             setConfirmationResult(null)
             setNativeVerificationId('')
             setLastCodeVia('backend')
-            // Fallback: envoyer via backend
-            otpLogger.sendRequest('sms')
-            sendOtp({ target: fullPhone, type: 'phone', channel: 'sms' }, {
+            // Secours : le serveur n'envoie pas de SMS lui-même → code envoyé par WhatsApp
+            otpLogger.sendRequest('whatsapp')
+            sendOtp({ target: fullPhone, type: 'phone', channel: 'whatsapp' }, {
               onSuccess: () => {
-                otpLogger.sendSuccess('sms', 'Fallback backend SMS envoyé avec succès')
+                otpLogger.sendSuccess('whatsapp', 'Secours : code envoyé par WhatsApp')
+                toast.info(t('phoneAuth.fallbackWhatsapp', { reason }))
                 setStep(2); setCountdown(59); setTimeout(() => otpRefs.current[0]?.focus(), 100)
               },
               onError: (e: any) => {
                 otpLogger.sendError(e)
-                if (e?.response?.status === 429) toast.error('Trop de tentatives.')
-                else toast.error(e?.response?.data?.message || t('signup.errorResend'))
+                if (e?.response?.status === 429) toast.error(t('phoneAuth.reasonTooMany'))
+                else toast.error(t('phoneAuth.fallbackFailed', { reason }))
               },
             })
           } finally { setIsFirebaseSending(false) }
@@ -458,16 +481,15 @@ export function Signup({ onBack }: SignupProps) {
       // from hijacking a verification that should go to backend (the OTP bug root cause)
       const useFirebasePath = lastCodeVia === 'firebase' && (confirmationResult || nativeVerificationId)
       if (useFirebasePath) {
+        if (verifyingRef.current) return
+        verifyingRef.current = true
         setIsFirebaseVerifying(true)
         try {
           otpLogger.verifyRequest()
           if (Capacitor.isNativePlatform() && nativeVerificationId) {
-            await FirebaseAuthentication.confirmVerificationCode({
-              verificationId: nativeVerificationId,
-              verificationCode: codeStr,
-            })
-            const tokenResult = await FirebaseAuthentication.getIdToken()
-            if (tokenResult.token) setIdToken(tokenResult.token)
+            // Accepte aussi le cas où Android a déjà validé (et consommé) ce code automatiquement
+            const token = await confirmNativeSmsCode(nativeVerificationId, codeStr, fullPhone)
+            setIdToken(token)
             otpLogger.verifySuccess()
             setStep(FIRST_PROFILE_STEP)
           } else if (confirmationResult) {
@@ -477,10 +499,11 @@ export function Signup({ onBack }: SignupProps) {
             setIdToken(token); setStep(FIRST_PROFILE_STEP)
           }
         } catch (err: unknown) {
+          // Vrai code/message Firebase journalisé ; message distinct code faux / code expiré
           otpLogger.verifyError(err)
-          toast.error(t('signup.errorSmsOtp'))
+          toast.error(t(phoneSmsVerifyErrorKey(err)))
         }
-        finally { setIsFirebaseVerifying(false) }
+        finally { verifyingRef.current = false; setIsFirebaseVerifying(false) }
       } else {
         // Vérification via backend (WhatsApp, fallback SMS, ou lastCodeVia=backend)
         otpLogger.verifyRequest()
@@ -633,13 +656,14 @@ export function Signup({ onBack }: SignupProps) {
       otpLogger.sendStart(fullPhone, 'sms')
       if (Capacitor.isNativePlatform()) {
         otpLogger.sendRequest('sms')
-        const listener = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
-          otpLogger.sendSuccess('sms', `[Resend] verificationId: ${event.verificationId?.slice(0, 20)}...`)
-          setNativeVerificationId(event.verificationId)
-          setLastCodeVia('firebase')
-        })
-        await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: fullPhone })
-        setTimeout(() => listener.remove(), 60000)
+        const res = await requestNativeSmsCode(fullPhone)
+        if (res.kind === 'autoVerified') {
+          setLastCodeVia('firebase'); setIdToken(res.idToken); setStep(FIRST_PROFILE_STEP)
+          return
+        }
+        otpLogger.sendSuccess('sms', `[Resend] verificationId: ${res.verificationId.slice(0, 20)}...`)
+        setNativeVerificationId(res.verificationId)
+        setLastCodeVia('firebase')
         setCountdown(59)
         toast.success(t('signup.successResend'))
         setTimeout(() => otpRefs.current[0]?.focus(), 100)
@@ -658,6 +682,7 @@ export function Signup({ onBack }: SignupProps) {
       }
     } catch (err: unknown) {
       otpLogger.sendError(err)
+      const reason = t(phoneSmsErrorKey(err))
       if (!Capacitor.isNativePlatform() && window.recaptchaVerifier) {
         try { window.recaptchaVerifier.clear() } catch {}
         window.recaptchaVerifier = undefined
@@ -666,17 +691,17 @@ export function Signup({ onBack }: SignupProps) {
       setConfirmationResult(null)
       setNativeVerificationId('')
       setLastCodeVia('backend')
-      otpLogger.sendRequest('sms')
-      sendOtp({ target: fullPhone, type: 'phone', channel: 'sms' }, {
+      otpLogger.sendRequest('whatsapp')
+      sendOtp({ target: fullPhone, type: 'phone', channel: 'whatsapp' }, {
         onSuccess: () => {
-          otpLogger.sendSuccess('sms', '[Resend fallback] Backend SMS')
+          otpLogger.sendSuccess('whatsapp', '[Resend fallback] WhatsApp')
           setCountdown(59)
-          toast.success(t('signup.successResendAlt'))
+          toast.info(t('phoneAuth.fallbackWhatsapp', { reason }))
           setTimeout(() => otpRefs.current[0]?.focus(), 100)
         },
         onError: (e: unknown) => {
           otpLogger.sendError(e)
-          toast.error(t('signup.errorResend'))
+          toast.error(t('phoneAuth.fallbackFailed', { reason }))
         },
       })
     } finally {

@@ -3188,7 +3188,6 @@
     "error": "Une erreur est survenue. Réessayez."
   },
   "feedVideo": {
-    "expand": "Agrandir",
     "expandFull": "Agrandir (plein écran)",
     "fullscreen": "Plein écran",
     "exitFullscreen": "Quitter le plein écran",
@@ -3196,5 +3195,17 @@
     "unmute": "Activer le son",
     "play": "Lecture",
     "pause": "Pause"
+  },
+  "phoneAuth": {
+    "reasonRegion": "Les SMS ne sont pas encore disponibles pour ce pays.",
+    "reasonInvalidNumber": "Ce numéro de téléphone n'est pas valide.",
+    "reasonTooMany": "Trop de demandes de code. Réessayez dans quelques minutes.",
+    "reasonNetwork": "Connexion instable : le SMS n'a pas pu être envoyé.",
+    "reasonTimeout": "Le SMS met trop de temps à partir.",
+    "reasonGeneric": "Le SMS n'a pas pu être envoyé.",
+    "fallbackWhatsapp": "{{reason}} Nous vous avons envoyé le code sur WhatsApp.",
+    "fallbackFailed": "{{reason}} Réessayez dans un instant ou choisissez WhatsApp.",
+    "codeInvalid": "Code incorrect. Vérifiez le code reçu par SMS et réessayez.",
+    "codeExpired": "Ce code a expiré. Appuyez sur « Renvoyer le code » pour en recevoir un nouveau."
   }
 }
