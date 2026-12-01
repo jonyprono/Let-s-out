@@ -3202,6 +3202,7 @@
     "fallbackWhatsapp": "{{reason}} We sent you the code on WhatsApp.",
     "fallbackFailed": "{{reason}} Please try again shortly or choose WhatsApp.",
     "codeInvalid": "Incorrect code. Check the code you received by text message and try again.",
-    "codeExpired": "This code has expired. Tap “Resend code” to get a new one."
+    "codeExpired": "This code has expired. Tap “Resend code” to get a new one.",
+    "autoVerified": "Code verified automatically. You can continue."
   }
 }

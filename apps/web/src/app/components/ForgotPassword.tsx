@@ -14,7 +14,8 @@ import { Input } from '@/components/ui/input'
 import { PrimaryButton } from '@/components/shared/PrimaryButton'
 import { useTranslation } from 'react-i18next'
 import { AuthMethodTabs, AuthMethod, isValidEmail } from '@/components/shared/AuthMethodTabs'
-import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, phoneSmsVerifyErrorKey, setFirebaseSmsLanguage } from '@/lib/phone-sms'
+import { useNativeAutoVerification } from '@/lib/use-native-auto-verification'
 
 declare global {
   interface Window { recaptchaVerifier: any }
@@ -103,16 +104,20 @@ export function ForgotPassword({ onBack, onComplete }: ForgotPasswordProps) {
 
   // Verrou anti double-soumission (bouton + touche Entrée) de la vérification Firebase
   const verifyingRef = useRef(false)
+  // Option B : jeton d'une validation automatique Android, utilisé seulement quand l'utilisateur
+  // appuie sur « Suivant » (aucun changement d'étape automatique)
+  const [preVerifiedToken, setPreVerifiedToken] = useState('')
 
-  // Android : validation automatique du SMS pendant l'écran de saisie du code → étape suivante
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform() || step !== 2 || method === 'email' || lastCodeVia !== 'firebase' || !nativeVerificationId) return
-    return watchNativeAutoVerification((token) => {
-      if (verifyingRef.current) return
-      setIdToken(token)
-      setStep(3)
-    })
-  }, [step, method, lastCodeVia, nativeVerificationId])
+  // Android : validation automatique du SMS pendant l'écran de saisie du code → cases remplies,
+  // jeton gardé ; l'utilisateur confirme avec « Suivant »
+  useNativeAutoVerification(step === 2 && method !== 'email' && lastCodeVia === 'firebase', {
+    isBusy: () => verifyingRef.current,
+    onAutoVerified: ({ idToken: token, smsCode }) => {
+      setPreVerifiedToken(token)
+      if (smsCode) setOtp(smsCode.split(''))
+      toast.success(t('phoneAuth.autoVerified'))
+    },
+  })
 
   const handleNext = async () => {
     if (step === 1 && method === 'email') {
@@ -142,13 +147,20 @@ export function ForgotPassword({ onBack, onComplete }: ForgotPasswordProps) {
           } else {
             if (currentChannel === 'sms') {
               try {
-                setIsFirebaseSending(true)
+                setIsFirebaseSending(true); setPreVerifiedToken('')
                 if (Capacitor.isNativePlatform()) {
                   // Attend la vraie issue de l'envoi : un échec lève une erreur (→ secours ci-dessous)
                   const res = await requestNativeSmsCode(fullPhone)
                   if (res.kind === 'autoVerified') {
-                    // Numéro validé automatiquement (Android) : directement le nouveau mot de passe
-                    setLastCodeVia('firebase'); setIdToken(res.idToken); setStep(3)
+                    setLastCodeVia('firebase')
+                    if (res.smsCode) {
+                      // SMS lu par Android : écran du code pré-rempli, l'utilisateur confirme
+                      setPreVerifiedToken(res.idToken); setOtp(res.smsCode.split('')); setStep(2); setCountdown(59)
+                      toast.success(t('phoneAuth.autoVerified'))
+                    } else {
+                      // Validation instantanée sans SMS : directement le nouveau mot de passe
+                      setIdToken(res.idToken); setStep(3)
+                    }
                     return
                   }
                   setNativeVerificationId(res.verificationId)
@@ -157,6 +169,7 @@ export function ForgotPassword({ onBack, onComplete }: ForgotPasswordProps) {
                   setTimeout(() => otpRefs.current[0]?.focus(), 100)
                 } else {
                   if (!window.recaptchaVerifier) window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-fp', { size: 'invisible' })
+                  await setFirebaseSmsLanguage() // SMS dans la langue de l'app
                   const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier)
                   setConfirmationResult(confirmation)
                   setLastCodeVia('firebase')
@@ -192,6 +205,12 @@ export function ForgotPassword({ onBack, onComplete }: ForgotPasswordProps) {
       if (codeStr.length < OTP_LENGTH) return
       // Use lastCodeVia to determine the EXACT path — prevents stale Firebase session
       // from hijacking a verification that should go to backend
+      // Numéro déjà validé automatiquement par Android : « Suivant » avance sans reconfirmer le code
+      if (lastCodeVia === 'firebase' && preVerifiedToken) {
+        setIdToken(preVerifiedToken)
+        setStep(3)
+        return
+      }
       const useFirebasePath = lastCodeVia === 'firebase' && (confirmationResult || nativeVerificationId)
       if (useFirebasePath) {
         if (verifyingRef.current) return
@@ -267,11 +286,17 @@ export function ForgotPassword({ onBack, onComplete }: ForgotPasswordProps) {
       return
     }
     try {
-      setIsFirebaseSending(true)
+      setIsFirebaseSending(true); setPreVerifiedToken('')
       if (Capacitor.isNativePlatform()) {
         const res = await requestNativeSmsCode(fullPhone)
         if (res.kind === 'autoVerified') {
-          setLastCodeVia('firebase'); setIdToken(res.idToken); setStep(3)
+          setLastCodeVia('firebase')
+          if (res.smsCode) {
+            setPreVerifiedToken(res.idToken); setOtp(res.smsCode.split('')); setCountdown(59)
+            toast.success(t('phoneAuth.autoVerified'))
+          } else {
+            setIdToken(res.idToken); setStep(3)
+          }
           return
         }
         setNativeVerificationId(res.verificationId)
@@ -280,6 +305,7 @@ export function ForgotPassword({ onBack, onComplete }: ForgotPasswordProps) {
         toast.success(t('forgotPassword.codeRenvoyeParSms')); setTimeout(() => otpRefs.current[0]?.focus(), 100)
       } else {
         if (!window.recaptchaVerifier) window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-fp', { size: 'invisible' })
+        await setFirebaseSmsLanguage() // SMS dans la langue de l'app
         const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier)
         setConfirmationResult(confirmation); setCountdown(59)
         toast.success(t('forgotPassword.codeRenvoyeParSms')); setTimeout(() => otpRefs.current[0]?.focus(), 100)

@@ -11,7 +11,8 @@ import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'fi
 import { Capacitor } from '@capacitor/core'
 import { useAuthStore } from '@/stores/auth.store'
 import { useTranslation } from 'react-i18next'
-import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, phoneSmsVerifyErrorKey, setFirebaseSmsLanguage } from '@/lib/phone-sms'
+import { useNativeAutoVerification } from '@/lib/use-native-auto-verification'
 
 interface WalletPinManagerProps {
   onVerified?: (token: string) => void
@@ -141,7 +142,7 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
           return
         }
         try {
-          setIsFirebaseSending(true)
+          setIsFirebaseSending(true); setPreVerifiedToken('')
           if (window.recaptchaVerifier) {
             try { window.recaptchaVerifier.clear() } catch {}
             window.recaptchaVerifier = undefined
@@ -151,8 +152,15 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
             // Attend la vraie issue de l'envoi : un échec lève une erreur (→ secours ci-dessous)
             const res = await requestNativeSmsCode(user.phone)
             if (res.kind === 'autoVerified') {
-              // Numéro validé automatiquement (Android) : réinitialisation directe
-              verifyOtpMutation.mutate({ idToken: res.idToken })
+              if (res.smsCode) {
+                // SMS lu par Android : écran du code pré-rempli ; l'utilisateur confirme
+                setPreVerifiedToken(res.idToken); setOtp(res.smsCode)
+                setStep('RESET_OTP'); setError(null)
+                toast.success(t('phoneAuth.autoVerified'))
+              } else {
+                // Validation instantanée sans SMS : réinitialisation directe
+                verifyOtpMutation.mutate({ idToken: res.idToken })
+              }
               return
             }
             setNativeVerificationId(res.verificationId)
@@ -160,6 +168,7 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
             setError(null)
           } else {
             window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-wallet', { size: 'invisible' })
+            await setFirebaseSmsLanguage() // SMS dans la langue de l'app
             const confirmation = await signInWithPhoneNumber(auth, user.phone, window.recaptchaVerifier)
             setConfirmationResult(confirmation)
             setStep('RESET_OTP')
@@ -214,20 +223,29 @@ export function WalletPinManager({ onVerified, onClose, isChangeMode }: WalletPi
 
   // Verrou anti double-soumission de la vérification Firebase
   const verifyingRef = useRef(false)
+  // Option B : jeton d'une validation automatique Android, utilisé seulement quand l'utilisateur
+  // appuie sur « Suivant » (aucun changement d'étape automatique)
+  const [preVerifiedToken, setPreVerifiedToken] = useState('')
 
-  // Android : validation automatique du SMS pendant l'écran de saisie du code → réinitialisation directe
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform() || step !== 'RESET_OTP' || currentChannel !== 'sms' || !nativeVerificationId) return
-    return watchNativeAutoVerification((token) => {
-      if (verifyingRef.current || verifyOtpMutation.isPending) return
-      verifyOtpMutation.mutate({ idToken: token })
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, currentChannel, nativeVerificationId])
+  // Android : validation automatique du SMS pendant l'écran de saisie du code → cases remplies,
+  // jeton gardé ; la réinitialisation part au clic sur le bouton de confirmation
+  useNativeAutoVerification(step === 'RESET_OTP' && currentChannel === 'sms', {
+    isBusy: () => verifyingRef.current || verifyOtpMutation.isPending,
+    onAutoVerified: ({ idToken, smsCode }) => {
+      setPreVerifiedToken(idToken)
+      if (smsCode) setOtp(smsCode)
+      toast.success(t('phoneAuth.autoVerified'))
+    },
+  })
 
   const handleVerifyOtp = async () => {
     if (otp.length < 6) return
     if (verifyingRef.current || verifyOtpMutation.isPending) return
+    // Numéro déjà validé automatiquement par Android : pas de nouvelle confirmation du code
+    if (currentChannel === 'sms' && preVerifiedToken) {
+      verifyOtpMutation.mutate({ idToken: preVerifiedToken })
+      return
+    }
 
     if (currentChannel === 'sms' && (confirmationResult || nativeVerificationId)) {
       verifyingRef.current = true

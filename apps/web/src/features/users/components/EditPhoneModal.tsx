@@ -12,7 +12,8 @@ import { Capacitor } from '@capacitor/core';
 import { COUNTRIES, Country } from '@/lib/countries';
 import { PhoneInputField } from '@/components/shared/PhoneInputField';
 import { usePhoneFormatter } from '@/lib/usePhoneFormatter';
-import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, phoneSmsVerifyErrorKey, setFirebaseSmsLanguage } from '@/lib/phone-sms'
+import { useNativeAutoVerification } from '@/lib/use-native-auto-verification'
 
 declare global {
   interface Window { recaptchaVerifier: any; }
@@ -67,7 +68,7 @@ export function EditPhoneModal({ onClose }: Props) {
     }
 
     if (currentChannel === 'whatsapp') {
-      setIsFirebaseSending(true);
+      setIsFirebaseSending(true); setPreVerifiedToken('');
       setLastCodeVia('backend');
       sendOtp({ target: fullPhone, type: 'phone', channel: 'whatsapp' }, {
         onSuccess: () => {
@@ -85,7 +86,7 @@ export function EditPhoneModal({ onClose }: Props) {
     }
 
     try {
-      setIsFirebaseSending(true);
+      setIsFirebaseSending(true); setPreVerifiedToken('');
       if (window.recaptchaVerifier) {
         try { window.recaptchaVerifier.clear(); } catch {}
         window.recaptchaVerifier = undefined;
@@ -95,8 +96,15 @@ export function EditPhoneModal({ onClose }: Props) {
         // Attend la vraie issue de l'envoi : un échec lève une erreur (→ secours ci-dessous)
         const res = await requestNativeSmsCode(fullPhone);
         if (res.kind === 'autoVerified') {
-          // Numéro validé automatiquement (Android) : enregistrement direct
-          void savePhoneAfterVerification({ idToken: res.idToken });
+          setLastCodeVia('firebase');
+          if (res.smsCode) {
+            // SMS lu par Android : écran du code pré-rempli ; enregistrement au clic sur le bouton
+            setPreVerifiedToken(res.idToken); setOtp(res.smsCode.split('')); setStep(2); setCountdown(59);
+            toast.success(t('phoneAuth.autoVerified'));
+          } else {
+            // Validation instantanée sans SMS : aucun code à afficher, enregistrement direct
+            void savePhoneAfterVerification({ idToken: res.idToken });
+          }
           return;
         }
         setNativeVerificationId(res.verificationId);
@@ -106,6 +114,7 @@ export function EditPhoneModal({ onClose }: Props) {
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
       } else {
         window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-phone-edit', { size: 'invisible' });
+        await setFirebaseSmsLanguage(); // SMS dans la langue de l'app
         const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier);
         setConfirmationResult(confirmation);
         setLastCodeVia('firebase');
@@ -144,6 +153,9 @@ export function EditPhoneModal({ onClose }: Props) {
   // Verrous : une seule vérification et un seul enregistrement du numéro à la fois
   const verifyingRef = useRef(false);
   const savingRef = useRef(false);
+  // Option B : jeton d'une validation automatique Android, utilisé seulement quand l'utilisateur
+  // appuie sur « Suivant » (aucun changement d'étape automatique)
+  const [preVerifiedToken, setPreVerifiedToken] = useState('');
 
   /**
    * Enregistre le numéro avec sa PREUVE, vérifiée par le serveur : jeton Firebase (SMS, saisie ou
@@ -167,20 +179,27 @@ export function EditPhoneModal({ onClose }: Props) {
     }
   };
 
-  // Android : validation automatique du SMS pendant l'écran de saisie du code → enregistrement direct
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform() || step !== 2 || lastCodeVia !== 'firebase' || !nativeVerificationId) return;
-    return watchNativeAutoVerification((idToken) => {
-      if (verifyingRef.current) return;
-      void savePhoneAfterVerification({ idToken });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, lastCodeVia, nativeVerificationId]);
+  // Android : validation automatique du SMS pendant l'écran de saisie du code → cases remplies,
+  // jeton gardé ; le numéro n'est enregistré qu'au clic sur le bouton de confirmation
+  useNativeAutoVerification(step === 2 && lastCodeVia === 'firebase', {
+    isBusy: () => verifyingRef.current || savingRef.current,
+    onAutoVerified: ({ idToken, smsCode }) => {
+      setPreVerifiedToken(idToken);
+      if (smsCode) setOtp(smsCode.split(''));
+      toast.success(t('phoneAuth.autoVerified'));
+    },
+  });
 
   const handleVerifyOtp = async () => {
     const codeStr = otp.join('');
     if (codeStr.length < 6) return;
 
+    // Numéro déjà validé automatiquement par Android : enregistrement au clic, sans reconfirmer le code
+    // (savePhoneAfterVerification est verrouillé : un double clic n'enregistre qu'une fois)
+    if (lastCodeVia === 'firebase' && preVerifiedToken) {
+      await savePhoneAfterVerification({ idToken: preVerifiedToken });
+      return;
+    }
     const useFirebasePath = lastCodeVia === 'firebase' && (confirmationResult || nativeVerificationId);
     if (useFirebasePath) {
       if (verifyingRef.current) return;
@@ -231,7 +250,7 @@ export function EditPhoneModal({ onClose }: Props) {
     if (countdown > 0) return;
     setOtp(['', '', '', '', '', '']);
     try {
-      setIsFirebaseSending(true);
+      setIsFirebaseSending(true); setPreVerifiedToken('');
       if (window.recaptchaVerifier) {
         try { window.recaptchaVerifier.clear(); } catch {}
         window.recaptchaVerifier = undefined;
@@ -239,7 +258,13 @@ export function EditPhoneModal({ onClose }: Props) {
       if (Capacitor.isNativePlatform()) {
         const res = await requestNativeSmsCode(fullPhone);
         if (res.kind === 'autoVerified') {
-          void savePhoneAfterVerification({ idToken: res.idToken });
+          setLastCodeVia('firebase');
+          if (res.smsCode) {
+            setPreVerifiedToken(res.idToken); setOtp(res.smsCode.split('')); setCountdown(59);
+            toast.success(t('phoneAuth.autoVerified'));
+          } else {
+            void savePhoneAfterVerification({ idToken: res.idToken });
+          }
           return;
         }
         setNativeVerificationId(res.verificationId);
@@ -249,6 +274,7 @@ export function EditPhoneModal({ onClose }: Props) {
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
       } else {
         window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-phone-edit', { size: 'invisible' });
+        await setFirebaseSmsLanguage(); // SMS dans la langue de l'app
         const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier);
         setConfirmationResult(confirmation);
         setLastCodeVia('firebase');

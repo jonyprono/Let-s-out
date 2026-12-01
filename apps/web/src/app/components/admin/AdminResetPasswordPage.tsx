@@ -5,6 +5,7 @@ import { isFieldValid } from '@/lib/validation'
 import { apiClient } from '@/lib/api-client'
 import { auth } from '@/lib/firebase'
 import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'firebase/auth'
+import { setFirebaseSmsLanguage } from '@/lib/phone-sms'
 
 declare global {
   interface Window { recaptchaVerifier: any; }
@@ -58,6 +59,7 @@ export function AdminResetPasswordPage() {
         window.recaptchaVerifier = undefined;
       }
       window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container-admin', { size: 'invisible' })
+      await setFirebaseSmsLanguage() // SMS dans la langue de l'app
       const confirmation = await signInWithPhoneNumber(auth, target.trim(), window.recaptchaVerifier)
       setConfirmationResult(confirmation)
       setStep(3)

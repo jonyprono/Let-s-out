@@ -3206,6 +3206,7 @@
     "fallbackWhatsapp": "{{reason}} Te hemos enviado el código por WhatsApp.",
     "fallbackFailed": "{{reason}} Inténtalo de nuevo en un momento o elige WhatsApp.",
     "codeInvalid": "Código incorrecto. Revisa el código recibido por SMS e inténtalo de nuevo.",
-    "codeExpired": "Este código ha caducado. Pulsa «Reenviar el código» para recibir uno nuevo."
+    "codeExpired": "Este código ha caducado. Pulsa «Reenviar el código» para recibir uno nuevo.",
+    "autoVerified": "Código verificado automáticamente. Puedes continuar."
   }
 }

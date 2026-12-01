@@ -57,7 +57,8 @@ import { useSignupIntroStore, hasCompletedSignupIntro } from '@/stores/signup-in
 import { ProgressBar } from '@/components/ui/progress-bar'
 import { otpLogger, googleAuthLogger } from '@/lib/auth-logger'
 import { useTranslation } from 'react-i18next'
-import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, watchNativeAutoVerification, phoneSmsVerifyErrorKey } from '@/lib/phone-sms'
+import { requestNativeSmsCode, phoneSmsErrorKey, confirmNativeSmsCode, phoneSmsVerifyErrorKey, setFirebaseSmsLanguage } from '@/lib/phone-sms'
+import { useNativeAutoVerification } from '@/lib/use-native-auto-verification'
 
 const INTERESTS_LIST = [
   'Social',
@@ -340,18 +341,20 @@ export function Signup({ onBack }: SignupProps) {
 
   // Verrou anti double-soumission (bouton + touche Entrée) de la vérification Firebase
   const verifyingRef = useRef(false)
+  // Option B : jeton d'une validation automatique Android, utilisé seulement quand l'utilisateur
+  // appuie sur « Suivant » (aucun changement d'étape automatique)
+  const [preVerifiedToken, setPreVerifiedToken] = useState('')
 
   // Android : le SMS peut être lu et validé automatiquement PENDANT l'écran de saisie du code (le
-  // code est alors consommé côté natif) → on passe directement à l'étape suivante.
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform() || step !== 2 || method === 'email' || lastCodeVia !== 'firebase' || !nativeVerificationId) return
-    return watchNativeAutoVerification((token) => {
-      if (verifyingRef.current) return
-      otpLogger.verifySuccess()
-      setIdToken(token)
-      setStep(FIRST_PROFILE_STEP)
-    })
-  }, [step, method, lastCodeVia, nativeVerificationId])
+  // code est alors consommé côté natif) → cases remplies, jeton gardé ; l'utilisateur confirme.
+  useNativeAutoVerification(step === 2 && method !== 'email' && lastCodeVia === 'firebase', {
+    isBusy: () => verifyingRef.current,
+    onAutoVerified: ({ idToken: token, smsCode }) => {
+      setPreVerifiedToken(token)
+      if (smsCode) setOtp(smsCode.split(''))
+      toast.success(t('phoneAuth.autoVerified'))
+    },
+  })
 
   const handleNext = async () => {
     if (step === 1 && method === 'email') {
@@ -386,16 +389,23 @@ export function Signup({ onBack }: SignupProps) {
       const triggerOtpSend = async () => {
         if (currentChannel === 'sms') {
           try {
-            setIsFirebaseSending(true)
+            setIsFirebaseSending(true); setPreVerifiedToken('')
             otpLogger.sendStart(fullPhone, 'sms')
             if (Capacitor.isNativePlatform()) {
               otpLogger.sendRequest('sms')
               // Attend la vraie issue de l'envoi (code envoyé / validé / échec) : un échec lève une erreur
               const res = await requestNativeSmsCode(fullPhone)
               if (res.kind === 'autoVerified') {
-                // Android a validé le numéro tout seul : pas de code à saisir
                 otpLogger.sendSuccess('sms', 'Numéro validé automatiquement')
-                setLastCodeVia('firebase'); setIdToken(res.idToken); setStep(FIRST_PROFILE_STEP)
+                setLastCodeVia('firebase')
+                if (res.smsCode) {
+                  // SMS lu par Android : écran du code pré-rempli, l'utilisateur confirme avec « Suivant »
+                  setPreVerifiedToken(res.idToken); setOtp(res.smsCode.split('')); setStep(2); setCountdown(59)
+                  toast.success(t('phoneAuth.autoVerified'))
+                } else {
+                  // Validation instantanée sans SMS : aucun code à afficher
+                  setIdToken(res.idToken); setStep(FIRST_PROFILE_STEP)
+                }
                 return
               }
               otpLogger.sendSuccess('sms', `verificationId reçu: ${res.verificationId.slice(0, 20)}...`)
@@ -408,6 +418,7 @@ export function Signup({ onBack }: SignupProps) {
                 window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', { size: 'invisible' })
               }
               otpLogger.sendRequest('sms')
+              await setFirebaseSmsLanguage() // SMS dans la langue de l'app
               const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier)
               otpLogger.sendSuccess('sms', 'Confirmation Firebase Web reçue')
               setConfirmationResult(confirmation)
@@ -479,6 +490,13 @@ export function Signup({ onBack }: SignupProps) {
       otpLogger.verifyStart(target)
       // Use lastCodeVia to determine the EXACT path — prevents stale Firebase session
       // from hijacking a verification that should go to backend (the OTP bug root cause)
+      // Numéro déjà validé automatiquement par Android : « Suivant » avance sans reconfirmer le code
+      if (lastCodeVia === 'firebase' && preVerifiedToken) {
+        otpLogger.verifySuccess()
+        setIdToken(preVerifiedToken)
+        setStep(FIRST_PROFILE_STEP)
+        return
+      }
       const useFirebasePath = lastCodeVia === 'firebase' && (confirmationResult || nativeVerificationId)
       if (useFirebasePath) {
         if (verifyingRef.current) return
@@ -631,7 +649,7 @@ export function Signup({ onBack }: SignupProps) {
       return
     }
     try {
-      setIsFirebaseSending(true)
+      setIsFirebaseSending(true); setPreVerifiedToken('')
 
       if (currentChannel === 'whatsapp') {
         otpLogger.sendStart(fullPhone, 'whatsapp')
@@ -658,7 +676,13 @@ export function Signup({ onBack }: SignupProps) {
         otpLogger.sendRequest('sms')
         const res = await requestNativeSmsCode(fullPhone)
         if (res.kind === 'autoVerified') {
-          setLastCodeVia('firebase'); setIdToken(res.idToken); setStep(FIRST_PROFILE_STEP)
+          setLastCodeVia('firebase')
+          if (res.smsCode) {
+            setPreVerifiedToken(res.idToken); setOtp(res.smsCode.split('')); setCountdown(59)
+            toast.success(t('phoneAuth.autoVerified'))
+          } else {
+            setIdToken(res.idToken); setStep(FIRST_PROFILE_STEP)
+          }
           return
         }
         otpLogger.sendSuccess('sms', `[Resend] verificationId: ${res.verificationId.slice(0, 20)}...`)
@@ -672,6 +696,7 @@ export function Signup({ onBack }: SignupProps) {
           window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', { size: 'invisible' })
         }
         otpLogger.sendRequest('sms')
+        await setFirebaseSmsLanguage() // SMS dans la langue de l'app
         const confirmation = await signInWithPhoneNumber(auth, fullPhone, window.recaptchaVerifier)
         otpLogger.sendSuccess('sms', '[Resend] Confirmation Firebase Web')
         setConfirmationResult(confirmation)

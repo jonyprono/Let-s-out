@@ -1,5 +1,28 @@
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication'
-import type { PluginListenerHandle } from '@capacitor/core'
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
+import i18n from '@/lib/i18n'
+import { auth } from '@/lib/firebase'
+
+/**
+ * Langue du SMS Firebase = langue de l'app (« 123456 est votre code de validation… »).
+ * Firebase n'envoie que le texte de son propre modèle : seule la langue est réglable.
+ * Non bloquant : en cas d'échec, le SMS part dans la langue par défaut.
+ */
+export async function setFirebaseSmsLanguage(): Promise<void> {
+  const languageCode = (i18n.resolvedLanguage || i18n.language || 'fr').split('-')[0].toLowerCase()
+  try {
+    if (Capacitor.isNativePlatform()) await FirebaseAuthentication.setLanguageCode({ languageCode })
+    else auth.languageCode = languageCode
+  } catch (err) {
+    console.warn('[SMS] Langue du SMS Firebase non appliquée :', err)
+  }
+}
+
+/** Validation automatique Android : jeton Firebase et, si Android a lu le SMS, le code reçu */
+export interface AutoVerification {
+  idToken: string
+  smsCode?: string
+}
 
 /**
  * Envoi d'un code SMS Firebase sur mobile (iOS / Android) et lecture des erreurs Firebase.
@@ -16,7 +39,8 @@ import type { PluginListenerHandle } from '@capacitor/core'
 
 export type NativeSmsResult =
   | { kind: 'codeSent'; verificationId: string }
-  | { kind: 'autoVerified'; idToken: string }
+  /** smsCode : code lu dans le SMS par Android (absent en cas de validation instantanée sans SMS) */
+  | { kind: 'autoVerified'; idToken: string; smsCode?: string }
 
 export class PhoneSmsError extends Error {
   constructor(message: string, readonly code: 'failed' | 'timeout') {
@@ -38,32 +62,36 @@ const NATIVE_SMS_TIMEOUT_MS = 60_000
 /** Demande de code en cours : numéro et heure de la demande (pour écarter une ancienne session) */
 let pending: { phone: string; requestedAt: number } | null = null
 /** Jeton issu de la validation automatique de la demande en cours */
-let autoVerifiedToken: string | null = null
-const autoSubscribers = new Set<(idToken: string) => void>()
+let autoVerified: AutoVerification | null = null
+const autoSubscribers = new Set<(result: AutoVerification) => void>()
 let globalListener: Promise<PluginListenerHandle> | null = null
 
 function ensureAutoVerificationListener() {
   if (globalListener) return
-  globalListener = FirebaseAuthentication.addListener('phoneVerificationCompleted', () => {
+  globalListener = FirebaseAuthentication.addListener('phoneVerificationCompleted', (event) => {
     if (!pending) return
+    // Code lu dans le SMS (absent en cas de validation « instantanée » sans SMS)
+    const smsCode = event.verificationCode && /^\d{6}$/.test(event.verificationCode) ? event.verificationCode : undefined
     void FirebaseAuthentication.getIdToken()
       .then(({ token }) => {
         if (!token || !pending) return
-        autoVerifiedToken = token
-        autoSubscribers.forEach((notify) => notify(token))
+        const result: AutoVerification = { idToken: token, smsCode }
+        autoVerified = result
+        autoSubscribers.forEach((notify) => notify(result))
       })
       .catch(() => { /* la saisie manuelle (et son filet de sécurité) reste possible */ })
   })
 }
 
 /**
- * Écran de saisie du code (natif) : appelle `onVerified(idToken)` si Android valide le numéro tout
- * seul, y compris si c'est déjà arrivé avant l'ouverture de l'écran. Renvoie la fonction de
- * désinscription (démontage, changement d'étape, renvoi du code).
+ * Écran de saisie du code (natif) : appelle `onVerified({ idToken, smsCode })` si Android valide le
+ * numéro tout seul, y compris si c'est déjà arrivé avant l'ouverture de l'écran. Renvoie la
+ * fonction de désinscription (démontage, changement d'étape, renvoi du code).
+ * Dans un composant React, utiliser plutôt useNativeAutoVerification (transition visible).
  */
-export function watchNativeAutoVerification(onVerified: (idToken: string) => void): () => void {
+export function watchNativeAutoVerification(onVerified: (result: AutoVerification) => void): () => void {
   autoSubscribers.add(onVerified)
-  const already = autoVerifiedToken
+  const already = autoVerified
   if (already) queueMicrotask(() => { if (autoSubscribers.has(onVerified)) onVerified(already) })
   return () => { autoSubscribers.delete(onVerified) }
 }
@@ -85,7 +113,7 @@ export async function confirmNativeSmsCode(verificationId: string, verificationC
     if (!token) throw new PhoneSmsError('no id token after confirmation', 'failed')
     return token
   } catch (err) {
-    if (autoVerifiedToken && pending && sameNumber(pending.phone, phoneNumber)) return autoVerifiedToken
+    if (autoVerified && pending && sameNumber(pending.phone, phoneNumber)) return autoVerified.idToken
     try {
       const { user } = await FirebaseAuthentication.getCurrentUser()
       const signedInAt = user?.metadata?.lastSignInTime ?? 0
@@ -112,7 +140,8 @@ export async function requestNativeSmsCode(phoneNumber: string, timeoutMs = NATI
   // Nouvelle demande (premier envoi ou renvoi) : oublie la validation automatique précédente
   ensureAutoVerificationListener()
   pending = { phone: phoneNumber, requestedAt: Date.now() }
-  autoVerifiedToken = null
+  autoVerified = null
+  await setFirebaseSmsLanguage()
   const handles: PluginListenerHandle[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   const cleanup = () => {
@@ -133,11 +162,12 @@ export async function requestNativeSmsCode(phoneNumber: string, timeoutMs = NATI
           handles.push(await FirebaseAuthentication.addListener('phoneVerificationFailed', (event) => {
             finish(() => reject(new PhoneSmsError(event.message || 'phoneVerificationFailed', 'failed')))
           }))
-          handles.push(await FirebaseAuthentication.addListener('phoneVerificationCompleted', () => {
+          handles.push(await FirebaseAuthentication.addListener('phoneVerificationCompleted', (event) => {
             // Le plugin a déjà connecté l'utilisateur côté natif : on récupère son jeton
+            const smsCode = event.verificationCode && /^\d{6}$/.test(event.verificationCode) ? event.verificationCode : undefined
             void FirebaseAuthentication.getIdToken()
               .then((r) => {
-                if (r.token) finish(() => resolve({ kind: 'autoVerified', idToken: r.token }))
+                if (r.token) finish(() => resolve({ kind: 'autoVerified', idToken: r.token, smsCode }))
                 else finish(() => reject(new PhoneSmsError('autoVerified without token', 'failed')))
               })
               .catch((e: unknown) => finish(() => reject(e)))
