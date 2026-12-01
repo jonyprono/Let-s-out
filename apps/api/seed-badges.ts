@@ -6,15 +6,13 @@ async function main() {
   const defaultBadges = [
     {
       name: 'Early Adopter',
-      description: 'Récompense les pionniers qui ont rejoint Let\'s Out lors du lancement.',
+      description: 'Récompense les 100 premiers utilisateurs inscrits sur Let\'s Out.',
       icon: '🚀',
       category: 'legendary',
       xpReward: 500,
       isActive: true,
-      conditionsLogic: {
-        type: 'AND',
-        rules: [{ field: 'accountAgeDays', operator: 'GTE', value: 0 }]
-      }
+      // Attribution par rang d'inscription (badge.service : EARLY_ADOPTER_LIMIT, 100 par défaut)
+      conditionsLogic: { type: 'early_adopter', limit: 100 }
     },
     {
       name: 'Social Star',

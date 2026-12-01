@@ -30,6 +30,9 @@ interface ProfileProps {
 
 type Tab = 'profil' | 'pages' | 'events' | 'friends' | 'following';
 
+/** Nombre de centres d'intérêt affichés avant « Voir plus » */
+const INTERESTS_PREVIEW_COUNT = 3;
+
 export function ProfileV2({ onNavigate }: ProfileProps) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.user);
@@ -144,6 +147,11 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
 
   // Interests: profile data directly
   const interests: string[] = displayProfile?.interests ?? [];
+  // 3 centres d'intérêt affichés par défaut : la section Badges reste visible sans long défilement
+  const [showAllInterests, setShowAllInterests] = useState(false);
+  useEffect(() => { setShowAllInterests(false); }, [targetUserId]);
+  const hiddenInterestsCount = Math.max(0, interests.length - INTERESTS_PREVIEW_COUNT);
+  const visibleInterests = showAllInterests ? interests : interests.slice(0, INTERESTS_PREVIEW_COUNT);
 
   const rating = viewedProfile?.detailedStats?.rating?.toFixed(1) ?? (isOwnProfile ? '0.0' : null);
 
@@ -515,7 +523,7 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
             <div>
               <h3 className="font-inter text-[15px] font-medium text-gray-600 mb-3">{isOwnProfile ? t('profileV2.mesInterets') : t('profileV2.centresDInteret')}</h3>
               <div className="flex flex-wrap gap-2">
-                {interests.length > 0 ? interests.map((i: string) => {
+                {interests.length > 0 ? visibleInterests.map((i: string) => {
                   let icon = '📌';
                   if (i.toLowerCase().includes('sport')) icon = '⚽';
                   else if (i.toLowerCase().includes('musique')) icon = '🎶';
@@ -543,6 +551,16 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
                   );
                 }) : (
                   <p className="text-[12px] text-gray-400 italic"><span>{t('profileV2.aucunCentreDInteretRenseigne')}</span></p>
+                )}
+                {hiddenInterestsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllInterests((v) => !v)}
+                    aria-expanded={showAllInterests}
+                    className="px-2 py-1.5 text-[13px] font-medium text-[#FF7A00] active:opacity-70"
+                  >
+                    <span>{showAllInterests ? t('common.seeLess') : `+${hiddenInterestsCount} · ${t('common.seeMore')}`}</span>
+                  </button>
                 )}
                 {isOwnProfile && (
                   <button

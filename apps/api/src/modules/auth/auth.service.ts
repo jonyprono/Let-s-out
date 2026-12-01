@@ -12,6 +12,7 @@ const OTP_SEND_LIMIT = 5
 const OTP_SEND_WINDOW_SECONDS = 10 * 60
 
 import { getFirebaseApp } from '../../services/push.service'
+import { EARLY_ADOPTER_BADGE_NAME, earlyAdopterLimit, isWithinEarlyAdopters } from '../../services/badge.service'
 import { emailFromGeneral } from '../../services/email-senders'
 import { interpretResendResponse, logEmailResult } from '../../services/email.service'
 
@@ -694,40 +695,31 @@ export class AuthService {
 
   private async checkAndAssignEarlyAdopterBadge(userId: string): Promise<void> {
     try {
-      const userCount = await this.prisma.user.count();
-      if (userCount <= 500) {
-        let badge = await this.prisma.badge.findFirst({
-          where: { name: 'Early Adopter' }
-        });
-        
-        if (!badge) {
-          badge = await this.prisma.badge.create({
-            data: {
-              name: 'Early Adopter',
-              description: 'A rejoint Lets Out parmi les 500 premiers utilisateurs !',
-              icon: '🚀',
-              category: 'rare',
-              xpReward: 500,
-              conditionsLogic: { type: 'early_adopter', limit: 500 },
-              isActive: true
-            }
-          });
-        }
-        
-        // Check if user already has it (just in case)
-        const existing = await this.prisma.userBadge.findUnique({
-          where: { userId_badgeId: { userId, badgeId: badge.id } }
-        });
-
-        if (!existing) {
-          await this.prisma.userBadge.create({
-            data: { userId, badgeId: badge.id }
-          });
-          console.log(`[Badge] Assigned 'Early Adopter' to user ${userId} (User #${userCount})`);
-        }
+      // Réservé aux EARLY_ADOPTER_LIMIT premiers inscrits (100 par défaut), cf. badge.service
+      if (!(await isWithinEarlyAdopters(this.prisma, userId))) return
+      const limit = earlyAdopterLimit()
+      let badge = await this.prisma.badge.findFirst({ where: { name: EARLY_ADOPTER_BADGE_NAME } })
+      if (!badge) {
+        badge = await this.prisma.badge.create({
+          data: {
+            name: EARLY_ADOPTER_BADGE_NAME,
+            description: `A rejoint Lets Out parmi les ${limit} premiers utilisateurs !`,
+            icon: '🚀',
+            category: 'rare',
+            xpReward: 500,
+            conditionsLogic: { type: 'early_adopter', limit },
+            isActive: true,
+          },
+        })
       }
+      await this.prisma.userBadge.upsert({
+        where: { userId_badgeId: { userId, badgeId: badge.id } },
+        update: {},
+        create: { userId, badgeId: badge.id },
+      })
+      console.log(`[Badge] Assigned '${EARLY_ADOPTER_BADGE_NAME}' to user ${userId}`)
     } catch (error) {
-      console.error('[Badge Error] Failed to assign Early Adopter badge:', error);
+      console.error('[Badge Error] Failed to assign Early Adopter badge:', error)
     }
   }
 }

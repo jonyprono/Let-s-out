@@ -234,6 +234,14 @@ const STEPS: StepConfig[] = [
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
+/** Numéro de pièce comparable (même normalisation que le serveur) */
+const normalizeIdNumber = (raw: string) => raw.normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '')
+/** Jour local AAAA-MM-JJ (comparaison avec la valeur d'un champ date) */
+const localDayKey = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export function VerifyProfile() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -247,6 +255,7 @@ export function VerifyProfile() {
     firstName: '',
     lastName: '',
     birthDate: '',
+    expiryDate: '',
     city: ''
   })
   const [previews, setPreviews] = useState<Record<KycStep, string | null>>({ 0: null, 1: null, 2: null, 3: null, 4: null, 5: null })
@@ -277,6 +286,8 @@ export function VerifyProfile() {
   }, [user])
 
   const isRectoOnly = formData.kycDocumentType === 'PASSEPORT' || formData.kycDocumentType === 'CIP'
+  // Pièces béninoises : le numéro demandé est le NPI (10 chiffres)
+  const isNpiDocument = formData.kycDocumentType === 'CIP' || formData.kycDocumentType === 'CARTE_BIOMETRIQUE'
   const currentStep = STEPS.find(s => s.id === step)
   const totalSteps = isRectoOnly ? 4 : 5 // Steps conceptually for UI progress: selection + info + (1 or 2 docs) + selfie + selfieId
 
@@ -291,8 +302,19 @@ export function VerifyProfile() {
   }
 
   const validateForm = () => {
-    if (!formData.idNumber || !formData.firstName || !formData.lastName || !formData.birthDate || !formData.city) {
+    if (!formData.idNumber || !formData.firstName || !formData.lastName || !formData.birthDate || !formData.expiryDate || !formData.city) {
       toast.error(t('verifyProfile.veuillezRemplirTousLesChamps'))
+      return false
+    }
+
+    // Mêmes contrôles que le serveur (kyc-document.service) : format du numéro, pièce non expirée
+    const idKey = normalizeIdNumber(formData.idNumber)
+    if (isNpiDocument ? !/^\d{10}$/.test(idKey) : !/^[A-Z0-9]{5,20}$/.test(idKey)) {
+      toast.error(t(isNpiDocument ? 'verifyProfile.errors.KYC_NPI_FORMAT' : 'verifyProfile.errors.KYC_ID_NUMBER_FORMAT'))
+      return false
+    }
+    if (formData.expiryDate < localDayKey()) {
+      toast.error(t('verifyProfile.errors.KYC_DOCUMENT_EXPIRED'))
       return false
     }
 
@@ -373,6 +395,7 @@ export function VerifyProfile() {
       fd.append('firstName', formData.firstName)
       fd.append('lastName', formData.lastName)
       fd.append('birthDate', formData.birthDate)
+      fd.append('expiryDate', formData.expiryDate)
       fd.append('city', formData.city)
 
       if (files[2]) fd.append('idFront', files[2])
@@ -384,7 +407,11 @@ export function VerifyProfile() {
       await refreshUser().catch(() => {})
       setIsComplete(true)
     } catch (err: any) {
-      const msg = err?.response?.data?.error
+      // Refus d'une pièce (format, expiration, déjà utilisée) : message traduit d'après son code
+      const code: unknown = err?.response?.data?.code
+      const codeKey = typeof code === 'string' && code.startsWith('KYC_') ? `verifyProfile.errors.${code}` : null
+      const msg = (codeKey && i18n.exists(codeKey) ? t(codeKey) : null)
+        || err?.response?.data?.error
         || err?.message
         || t('verifyProfile.erreurLorsDeLEnvoi')
       toast.error(
@@ -557,8 +584,16 @@ export function VerifyProfile() {
 
           <div className="space-y-4">
             <div>
-              <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300 mb-1"><span>{t('verifyProfile.numeroDePiece')}</span></label>
-              <Input type="text" value={formData.idNumber} onChange={e => setFormData({...formData, idNumber: e.target.value})} placeholder="Ex: 123456789" />
+              <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300 mb-1"><span>{isNpiDocument ? t('verifyProfile.npiLabel') : t('verifyProfile.numeroDePiece')}</span></label>
+              <Input
+                type="text"
+                inputMode={isNpiDocument ? 'numeric' : undefined}
+                maxLength={isNpiDocument ? 14 : 30}
+                value={formData.idNumber}
+                onChange={e => setFormData({...formData, idNumber: e.target.value})}
+                placeholder={isNpiDocument ? '1234567890' : 'Ex: 123456789'}
+              />
+              {isNpiDocument && <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400"><span>{t('verifyProfile.npiHint')}</span></p>}
             </div>
             <div className="flex gap-3">
               <div className="flex-1">
@@ -573,6 +608,10 @@ export function VerifyProfile() {
             <div>
               <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300 mb-1"><span>{i18n.t('verifyProfile.birthDate')}</span></label>
               <Input type="date" value={formData.birthDate} onChange={e => setFormData({...formData, birthDate: e.target.value})} />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300 mb-1"><span>{t('verifyProfile.expiryDate')}</span></label>
+              <Input type="date" min={localDayKey()} value={formData.expiryDate} onChange={e => setFormData({...formData, expiryDate: e.target.value})} />
             </div>
             <div>
               <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300 mb-1"><span>{t('verifyProfile.villeDeResidence')}</span></label>
@@ -667,7 +706,7 @@ export function VerifyProfile() {
           disabled={
             submitStatus === 'uploading' ||
             (step === 0 && !formData.kycDocumentType) ||
-            (step === 1 && (!formData.idNumber || !formData.firstName || !formData.lastName || !formData.birthDate || !formData.city)) ||
+            (step === 1 && (!formData.idNumber || !formData.firstName || !formData.lastName || !formData.birthDate || !formData.expiryDate || !formData.city)) ||
             (step > 1 && !previews[step as 1|2|3|4])
           }
           className="w-full"

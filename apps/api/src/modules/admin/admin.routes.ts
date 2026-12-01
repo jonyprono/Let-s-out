@@ -8,6 +8,7 @@ import adminStatsRoutes from './admin-stats.routes'
 import adminListsRoutes from './admin-lists.routes'
 import adminVerificationsRoutes from './admin-verifications.routes'
 import { kycFileUrl } from '../../services/cloudinary.service'
+import { KYC_DOCUMENT_ERROR_MESSAGES, findKycDuplicates, isKycDocumentExpired, normalizeKycIdNumber } from '../../services/kyc-document.service'
 import {
   validateSystemSettingValue,
   clearSignupPolicyCache,
@@ -132,8 +133,16 @@ export default async function adminRoutes(app: FastifyInstance) {
 
     if (!profile) return reply.code(404).send({ error: 'Profil introuvable' })
 
+    // Contrôles de la pièce : autres comptes avec le même numéro, pièce expirée
+    const idKey = profile.kycIdKey || normalizeKycIdNumber(profile.kycIdNumber)
+    const duplicates = await findKycDuplicates(app.prisma, userId, idKey)
+
     return reply.send({
       ...mapKycRow(profile),
+      kycIdNumber: profile.kycIdNumber,
+      kycIdExpiresAt: profile.kycIdExpiresAt,
+      documentExpired: isKycDocumentExpired(profile.kycIdExpiresAt),
+      duplicates,
       // Liens signés expirant (pièces privées) ; anciens liens publics tels quels pendant la migration
       documents: {
         idFront: kycFileUrl(profile.kycIdFront),
@@ -148,6 +157,25 @@ export default async function adminRoutes(app: FastifyInstance) {
   // ── Approuver ─────────────────────────────────────────────────────
   app.post('/kyc/:userId/approve', async (req, reply) => {
     const { userId } = req.params as { userId: string }
+
+    const current = await app.prisma.profile.findUnique({
+      where: { userId },
+      select: { kycIdKey: true, kycIdNumber: true, kycIdExpiresAt: true },
+    })
+    if (!current) return reply.code(404).send({ error: 'Profil introuvable' })
+    // Pièce expirée depuis la soumission : certification impossible
+    if (isKycDocumentExpired(current.kycIdExpiresAt)) {
+      return reply.code(409).send({ error: KYC_DOCUMENT_ERROR_MESSAGES.KYC_DOCUMENT_EXPIRED, code: 'KYC_DOCUMENT_EXPIRED' })
+    }
+    // Anti-doublon : la même pièce ne certifie qu'un seul compte
+    const idKey = current.kycIdKey || normalizeKycIdNumber(current.kycIdNumber)
+    const verifiedElsewhere = (await findKycDuplicates(app.prisma, userId, idKey)).find((d) => d.kycStatus === 'verified')
+    if (verifiedElsewhere) {
+      return reply.code(409).send({
+        error: `${KYC_DOCUMENT_ERROR_MESSAGES.KYC_DOCUMENT_ALREADY_USED} (@${verifiedElsewhere.username})`,
+        code: 'KYC_DOCUMENT_ALREADY_USED',
+      })
+    }
 
     const profile = await app.prisma.profile.update({
       where: { userId },

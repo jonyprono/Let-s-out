@@ -91,6 +91,11 @@ export function OutRadar() {
   })
   useEffect(() => () => radarSession.onRadarLeave(), [])
   const openProfileKeepingScan = (userId: string) => {
+    // Profil ouvert PENDANT le scan : les résultats du serveur sont déjà complets (seule l'animation
+    // est en cours) → on les mémorise pour les retrouver tous au retour, comme après un scan terminé
+    if (isManualSearching && searchRequest && searchResults && !fetchingSearch) {
+      radarSession.save({ ...searchRequest, sessionId: searchSessionId, results: searchResults })
+    }
     radarSession.keepForProfileVisit()
     openUserProfile(userId)
   }

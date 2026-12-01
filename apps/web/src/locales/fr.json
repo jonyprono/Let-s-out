@@ -2229,7 +2229,19 @@
     "etapeSuivante": "Étape suivante",
     "soumettreMaVerification": "Soumettre ma vérification",
     "stepOf": "Étape {{step}}/{{total}}",
-    "birthDate": "Date de naissance"
+    "birthDate": "Date de naissance",
+    "npiLabel": "NPI (Numéro Personnel d'Identification)",
+    "npiHint": "Les 10 chiffres du NPI inscrits sur votre pièce.",
+    "expiryDate": "Date d'expiration de la pièce",
+    "errors": {
+      "KYC_ID_NUMBER_REQUIRED": "Le numéro de la pièce est obligatoire.",
+      "KYC_ID_NUMBER_FORMAT": "Le numéro de la pièce est invalide (lettres et chiffres uniquement, 5 à 20 caractères).",
+      "KYC_NPI_FORMAT": "Le NPI doit comporter exactement 10 chiffres.",
+      "KYC_EXPIRY_INVALID": "La date d'expiration de la pièce est invalide ou incohérente.",
+      "KYC_DOCUMENT_EXPIRED": "Cette pièce est expirée. Utilisez une pièce en cours de validité.",
+      "KYC_BIRTHDATE_INVALID": "La date de naissance est invalide.",
+      "KYC_DOCUMENT_ALREADY_USED": "Cette pièce est déjà utilisée pour certifier un autre compte."
+    }
   },
   "friendsList": {
     "impossibleDeDemarrerLaConversation": "Impossible de démarrer la conversation",
@@ -3208,5 +3220,20 @@
     "codeInvalid": "Code incorrect. Vérifiez le code reçu par SMS et réessayez.",
     "codeExpired": "Ce code a expiré. Appuyez sur « Renvoyer le code » pour en recevoir un nouveau.",
     "autoVerified": "Code vérifié automatiquement. Vous pouvez continuer."
+  },
+  "adminKyc": {
+    "idNumber": "Numéro de pièce",
+    "expiresAt": "Expire le",
+    "notProvided": "Non renseignée",
+    "expired": "Pièce expirée : certification impossible.",
+    "duplicatesTitle": "Même numéro de pièce sur d'autres comptes",
+    "duplicatesVerified": "Un autre compte est déjà certifié avec cette pièce : approbation bloquée.",
+    "duplicatesPending": "Un seul de ces comptes pourra être certifié avec cette pièce.",
+    "status": {
+      "pending": "En attente",
+      "verified": "Certifié",
+      "rejected": "Rejeté"
+    },
+    "approveBlocked": "Approbation refusée : {{reason}}"
   }
 }

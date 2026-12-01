@@ -188,8 +188,12 @@ export function RadarView({
     return () => clearInterval(timer)
   }, [isSearching, results, sessionId])
 
+  // Nouveau scan : on referme la fiche du scan précédent. La fiche ouverte PENDANT le scan reste
+  // ouverte jusqu'à la fin (aucune interruption du scan ni de l'apparition des autres profils).
+  const wasSearchingRef = useRef(isSearching)
   useEffect(() => {
-    if (isSearching) setSelectedProfile(null)
+    if (isSearching && !wasSearchingRef.current) setSelectedProfile(null)
+    wasSearchingRef.current = isSearching
   }, [isSearching])
 
   // Résultats mis à jour (ex. invitation envoyée) : la fiche ouverte affiche le statut à jour
@@ -272,15 +276,16 @@ export function RadarView({
                 type="button"
                 data-radar-avatar=""
                 // Toucher un autre avatar : la fiche passe directement à ce profil
+                // Cliquable dès son apparition, y compris pendant le scan (qui continue en fond)
                 onClick={() => setSelectedProfile(sel ? null : result)}
-                disabled={isSearching}
+                disabled={!show}
                 tabIndex={show ? undefined : -1}
                 aria-pressed={sel}
                 // !min-* : annule le minimum global de 44 px des boutons ; zone de toucher élargie (after)
                 className="absolute !min-w-0 !min-h-0 !block p-0 cursor-pointer focus:outline-none group after:absolute after:-inset-1 after:content-['']"
                 style={{
-                  // Pendant le scan : affichage seul (fiche ouverte à la fin du scan)
-                  pointerEvents: isSearching || !show ? 'none' : undefined,
+                  // Avatar pas encore apparu : non touchable
+                  pointerEvents: !show ? 'none' : undefined,
                   left: x - half, top: y - half,
                   width: AVATAR_SIZE, height: AVATAR_SIZE,
                   zIndex: sel ? 20 : 11,
@@ -354,7 +359,7 @@ export function RadarView({
       </div>
 
       {/* ── Aperçu rapide (fiche flottante en bas de l'écran, sans quitter le radar) ── */}
-      {selectedProfile && !isSearching && (
+      {selectedProfile && (
         <RadarProfileSheet
           profile={selectedProfile}
           onClose={closeSheet}

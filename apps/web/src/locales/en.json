@@ -2228,7 +2228,19 @@
     "etapeSuivante": "Next step",
     "soumettreMaVerification": "Submit my verification",
     "stepOf": "Stage {{step}}/{{total}}",
-    "birthDate": "Date of birth"
+    "birthDate": "Date of birth",
+    "npiLabel": "NPI (Personal Identification Number)",
+    "npiHint": "The 10-digit NPI printed on your ID.",
+    "expiryDate": "ID expiry date",
+    "errors": {
+      "KYC_ID_NUMBER_REQUIRED": "The ID number is required.",
+      "KYC_ID_NUMBER_FORMAT": "The ID number is invalid (letters and digits only, 5 to 20 characters).",
+      "KYC_NPI_FORMAT": "The NPI must be exactly 10 digits.",
+      "KYC_EXPIRY_INVALID": "The ID expiry date is invalid or inconsistent.",
+      "KYC_DOCUMENT_EXPIRED": "This ID has expired. Please use a valid ID.",
+      "KYC_BIRTHDATE_INVALID": "The date of birth is invalid.",
+      "KYC_DOCUMENT_ALREADY_USED": "This ID is already used to verify another account."
+    }
   },
   "friendsList": {
     "impossibleDeDemarrerLaConversation": "Unable to start the conversation",
@@ -3204,5 +3216,20 @@
     "codeInvalid": "Incorrect code. Check the code you received by text message and try again.",
     "codeExpired": "This code has expired. Tap “Resend code” to get a new one.",
     "autoVerified": "Code verified automatically. You can continue."
+  },
+  "adminKyc": {
+    "idNumber": "ID number",
+    "expiresAt": "Expires on",
+    "notProvided": "Not provided",
+    "expired": "ID expired: verification not possible.",
+    "duplicatesTitle": "Same ID number on other accounts",
+    "duplicatesVerified": "Another account is already verified with this ID: approval blocked.",
+    "duplicatesPending": "Only one of these accounts can be verified with this ID.",
+    "status": {
+      "pending": "Pending",
+      "verified": "Verified",
+      "rejected": "Rejected"
+    },
+    "approveBlocked": "Approval refused: {{reason}}"
   }
 }

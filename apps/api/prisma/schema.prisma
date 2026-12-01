@@ -118,6 +118,10 @@ model Profile {
   kycStatus         String?          @default("pending") // pending | verified | rejected
   kycDocumentType   KycDocumentType?
   kycIdNumber       String?
+  /// Numéro de pièce normalisé (majuscules, sans séparateurs) : contrôle anti-doublon entre comptes
+  kycIdKey          String?
+  /// Date d'expiration de la pièce déclarée à la soumission
+  kycIdExpiresAt    DateTime?
   kycFirstName      String?
   kycLastName       String?
   kycBirthDate      DateTime?
@@ -132,6 +136,7 @@ model Profile {
   reliabilityScore  Int              @default(100)
   user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([kycIdKey])
   @@map("profiles")
 }
 

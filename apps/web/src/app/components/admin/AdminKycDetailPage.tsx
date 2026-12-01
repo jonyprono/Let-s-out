@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, XCircle, Loader2, Phone, Mail, Calendar, ShieldAlert, FileText } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, XCircle, Loader2, Phone, Mail, Calendar, ShieldAlert, FileText, Hash, AlertTriangle } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { isAxiosError } from 'axios'
 import { toast } from 'sonner'
 import { kycAdminApi } from '@/features/admin/api/kyc-admin.api'
 import { KycStatusBadge } from '@/features/admin/components/KycStatusBadge'
@@ -11,6 +13,7 @@ import { isFieldValid } from '@/lib/validation'
 
 export function AdminKycDetailPage() {
   const { userId } = useParams<{ userId: string }>()
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [rejectReason, setRejectReason] = useState('')
@@ -29,7 +32,12 @@ export function AdminKycDetailPage() {
       qc.invalidateQueries({ queryKey: ['admin', 'kyc'] })
       navigate('/admin/kyc')
     },
-    onError: () => toast.error('Échec de l\'approbation'),
+    onError: (err: unknown) => {
+      // Refus motivé du serveur (pièce expirée, pièce déjà certifiée sur un autre compte)
+      const reason = isAxiosError<{ error?: string }>(err) ? err.response?.data?.error : undefined
+      toast.error(reason ? t('adminKyc.approveBlocked', { reason }) : 'Échec de l\'approbation')
+      if (reason) qc.invalidateQueries({ queryKey: ['admin', 'kyc', userId] })
+    },
   })
 
   const rejectMut = useMutation({
@@ -58,6 +66,8 @@ export function AdminKycDetailPage() {
   }
 
   const isPending = data.kycStatus === 'pending'
+  const duplicates = data.duplicates ?? []
+  const verifiedDuplicate = duplicates.some((d) => d.kycStatus === 'verified')
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto pb-40 space-y-8 animate-in fade-in duration-500 relative">
@@ -94,6 +104,8 @@ export function AdminKycDetailPage() {
           { icon: FileText, label: "Document", value: data.kycDocumentType || 'Non spécifié', color: "text-orange-400", bg: "bg-orange-400/10" },
           { icon: Phone, label: "Téléphone", value: data.phone || '—', color: "text-blue-400", bg: "bg-blue-400/10" },
           { icon: Mail, label: "Email", value: data.email || '—', color: "text-purple-400", bg: "bg-purple-400/10" },
+          { icon: Hash, label: t('adminKyc.idNumber'), value: data.kycIdNumber || '—', color: "text-sky-400", bg: "bg-sky-400/10" },
+          { icon: Calendar, label: t('adminKyc.expiresAt'), value: data.kycIdExpiresAt ? new Date(data.kycIdExpiresAt).toLocaleDateString('fr-FR', { timeZone: 'UTC' }) : t('adminKyc.notProvided'), color: data.documentExpired ? "text-red-400" : "text-emerald-400", bg: data.documentExpired ? "bg-red-400/10" : "bg-emerald-400/10" },
           { icon: Calendar, label: "Soumis le", value: data.kycSubmittedAt ? new Date(data.kycSubmittedAt).toLocaleString('fr-FR') : '—', color: "text-emerald-400", bg: "bg-emerald-400/10" },
           { icon: ShieldAlert, label: "Compte vérifié", value: data.user.isVerified ? 'Oui' : 'Non', color: data.user.isVerified ? "text-action-primary" : "text-red-400", bg: data.user.isVerified ? "bg-action-primary/10" : "bg-red-400/10" }
         ].map((item, idx) => (
@@ -108,6 +120,38 @@ export function AdminKycDetailPage() {
           </div>
         ))}
       </div>
+
+      {/* Contrôles de la pièce : expirée / même numéro sur d'autres comptes */}
+      {(data.documentExpired || duplicates.length > 0) && (
+        <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 to-transparent p-6 flex gap-4 items-start shadow-2xl">
+          <div className="w-12 h-12 rounded-2xl bg-amber-500/20 flex items-center justify-center shrink-0 border border-amber-500/30">
+            <AlertTriangle className="w-6 h-6 text-amber-400" />
+          </div>
+          <div className="min-w-0 space-y-2">
+            {data.documentExpired && (
+              <p className="text-sm font-bold text-red-400"><span>{t('adminKyc.expired')}</span></p>
+            )}
+            {duplicates.length > 0 && (
+              <>
+                <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wide"><span>{t('adminKyc.duplicatesTitle')}</span></h3>
+                <p className="text-white/80 text-sm font-medium">
+                  <span>{verifiedDuplicate ? t('adminKyc.duplicatesVerified') : t('adminKyc.duplicatesPending')}</span>
+                </p>
+                <ul className="space-y-1">
+                  {duplicates.map((d) => (
+                    <li key={d.userId}>
+                      <Link to={`/admin/kyc/${d.userId}`} className="text-sm text-white hover:text-action-primary underline-offset-2 hover:underline">
+                        <span>{d.displayName}</span> <span className="text-white/50">@{d.username}</span>
+                        {' · '}<span className={d.kycStatus === 'verified' ? 'text-red-400 font-bold' : 'text-white/60'}>{t(`adminKyc.status.${d.kycStatus ?? 'pending'}`)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Rejection Reason (If any) */}
       {data.kycRejectedReason && (
@@ -196,7 +240,8 @@ export function AdminKycDetailPage() {
               </button>
               <button
                 type="button"
-                disabled={approveMut.isPending}
+                // Pièce expirée ou déjà certifiée sur un autre compte : le serveur refuserait aussi
+                disabled={approveMut.isPending || data.documentExpired || verifiedDuplicate}
                 onClick={() => approveMut.mutate()}
                 className="flex-[1.5] py-4.5 rounded-2xl bg-gradient-to-r from-[#10B981] to-[#059669] text-white font-bold flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-[#10B981]/25 transition-all active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
               >

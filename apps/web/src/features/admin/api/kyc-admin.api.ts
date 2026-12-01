@@ -25,7 +25,20 @@ export interface KycStats {
   recent: KycListItem[]
 }
 
+/** Autre compte ayant soumis le même numéro de pièce */
+export interface KycDuplicate {
+  userId: string
+  displayName: string
+  username: string
+  kycStatus: string | null
+}
+
 export interface KycDetail extends KycListItem {
+  kycIdNumber: string | null
+  /** Date d'expiration déclarée (absente pour les dossiers envoyés par une ancienne version de l'app) */
+  kycIdExpiresAt: string | null
+  documentExpired: boolean
+  duplicates: KycDuplicate[]
   documents: {
     idFront: string | null
     idBack: string | null

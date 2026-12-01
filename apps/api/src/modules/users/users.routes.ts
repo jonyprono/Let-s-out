@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { createAndSendNotification } from '../notifications/notifications.routes'
 import { uploadKycFile } from '../../services/cloudinary.service'
 import { evaluateUserBadges } from '../../services/badge.service'
+import { KYC_DOCUMENT_ERROR_MESSAGES, findKycDuplicates, isKycDocumentType, validateKycDocument } from '../../services/kyc-document.service'
 import { findUpcomingConfirmedBookings, sendUpcomingTicketsToEmail } from '../../services/ticket-mailer.service'
 import { AuthService } from '../auth/auth.service'
 import {
@@ -414,10 +415,27 @@ export default async function usersRoutes(app: FastifyInstance) {
       }
 
       const docTypeStr = fields.kycDocumentType?.trim().toUpperCase()
-      const validDocTypes = ['CIP', 'CARTE_BIOMETRIQUE', 'CARTE_IDENTITE_NATIONALE', 'PASSEPORT', 'PERMIS_CONDUIRE']
       
-      if (!docTypeStr || !validDocTypes.includes(docTypeStr)) {
+      if (!docTypeStr || !isKycDocumentType(docTypeStr)) {
         return reply.code(400).send({ error: 'Type de document invalide ou manquant' })
+      }
+
+      // Pièce : format du numéro (NPI), dates cohérentes, pièce non expirée
+      const docCheck = validateKycDocument({
+        documentType: docTypeStr,
+        idNumber: fields.idNumber,
+        birthDate: fields.birthDate,
+        expiryDate: fields.expiryDate,
+      })
+      if (!docCheck.ok) {
+        return reply.code(400).send({ error: KYC_DOCUMENT_ERROR_MESSAGES[docCheck.code], code: docCheck.code })
+      }
+      // Anti-doublon : une pièce déjà CERTIFIÉE sur un autre compte est refusée d'emblée.
+      // (Un autre dossier seulement EN ATTENTE avec la même pièce est signalé à l'admin, qui ne
+      // pourra en certifier qu'un seul : un tiers ne peut pas bloquer le vrai titulaire.)
+      const duplicates = await findKycDuplicates(app.prisma, sub, docCheck.value.idKey)
+      if (duplicates.some((d) => d.kycStatus === 'verified')) {
+        return reply.code(409).send({ error: KYC_DOCUMENT_ERROR_MESSAGES.KYC_DOCUMENT_ALREADY_USED, code: 'KYC_DOCUMENT_ALREADY_USED' })
       }
 
       const isRectoOnly = docTypeStr === 'PASSEPORT' || docTypeStr === 'CIP'
@@ -469,11 +487,13 @@ export default async function usersRoutes(app: FastifyInstance) {
         where: { userId: sub },
         data: {
           kycStatus: finalStatus,
-          kycDocumentType: docTypeStr as any,
+          kycDocumentType: docTypeStr,
           kycSubmittedAt: new Date(),
           kycReviewedAt: isRejected ? new Date() : null,
           kycRejectedReason: isRejected ? rejectReason : null,
-          kycIdNumber: fields.idNumber ?? undefined,
+          kycIdNumber: fields.idNumber?.trim() || undefined,
+          kycIdKey: docCheck.value.idKey,
+          kycIdExpiresAt: docCheck.value.expiresAt,
           kycFirstName: fields.firstName ?? undefined,
           kycLastName: fields.lastName ?? undefined,
           kycBirthDate: fields.birthDate ? new Date(fields.birthDate) : undefined,
