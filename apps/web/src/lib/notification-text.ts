@@ -19,10 +19,14 @@ function isJoinApprovedTicketReady(n: any): boolean {
   return n?.type === 'JOIN_APPROVED' && n?.data?.ticketReady === 'true' && !!n?.data?.eventTitle
 }
 
-/** Rappels automatiques J-3 / veille (data.kind) : texte traduit d'après data */
-function reminderKind(n: any): 'REMINDER_J3' | 'REMINDER_J1' | null {
+type ReminderKind = 'REMINDER_J3' | 'REMINDER_J1' | 'REMINDER_TODAY'
+const REMINDER_KINDS: readonly ReminderKind[] = ['REMINDER_J3', 'REMINDER_J1', 'REMINDER_TODAY']
+
+/** Rappels automatiques J-3 / veille / jour J (data.kind) : texte traduit d'après data */
+function reminderKind(n: any): ReminderKind | null {
   if (n?.type !== 'EVENT_REMINDER' || !n?.data?.eventTitle) return null
-  return n.data.kind === 'REMINDER_J3' || n.data.kind === 'REMINDER_J1' ? n.data.kind : null
+  const kind = n.data.kind as ReminderKind
+  return REMINDER_KINDS.includes(kind) ? kind : null
 }
 
 export function notifTitle(n: any): string {
@@ -31,6 +35,7 @@ export function notifTitle(n: any): string {
   const reminder = reminderKind(n)
   if (reminder === 'REMINDER_J3') return i18n.t('notifications.reminderJ3Title')
   if (reminder === 'REMINDER_J1') return i18n.t('notifications.reminderJ1Title')
+  if (reminder === 'REMINDER_TODAY') return i18n.t('notifications.reminderTodayTitle')
   if (!isTicketIssued(n)) return n?.title ?? ''
   return Number(n.data?.ticketsCount) > 1 ? i18n.t('notifications.ticketIssuedTitleMulti') : i18n.t('notifications.ticketIssuedTitle')
 }
@@ -42,6 +47,7 @@ export function notifBody(n: any): string {
   if (isJoinApprovedTicketReady(n)) return i18n.t('notifications.joinApprovedTicketBody', { event: n.data.eventTitle })
   const reminder = reminderKind(n)
   if (reminder === 'REMINDER_J3') return i18n.t('notifications.reminderJ3Body', { event: n.data.eventTitle })
+  if (reminder === 'REMINDER_TODAY') return i18n.t('notifications.reminderTodayBody', { event: n.data.eventTitle })
   if (reminder === 'REMINDER_J1') {
     return i18n.t('notifications.reminderJ1Body', { event: n.data.eventTitle, hours: Number(n.data.hours) || 24 })
   }

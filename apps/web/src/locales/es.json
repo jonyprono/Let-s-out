@@ -2293,7 +2293,11 @@
     "aucunBadgeObtenu": "No has conseguido ninguna insignia",
     "tousLesBadgesSontObtenus": "¡Ya tienes todas las insignias!",
     "continuezAEtreActifPour": "Sigue manteniéndote activo para ganar puntos.",
-    "title": "Mis insignias y premios"
+    "title": "Mis insignias y premios",
+    "earlyAdopterDescription": "Reservado para los {{count}} primeros usuarios registrados en Let's Out. ¡Gracias por creer en nosotros desde el principio!",
+    "obtenuLe": "Obtenido el {{date}}",
+    "badgeObtenu": "¡Insignia obtenida!",
+    "enAttente": "Pendiente"
   },
   "notifications": {
     "reponseCommentaire": "Respuesta a tu comentario",
@@ -2355,7 +2359,9 @@
     "reminderJ3Title": "¡Faltan 3 días!",
     "reminderJ3Body": "¡Faltan 3 días para {{event}}! Prepárate.",
     "reminderJ1Title": "¡Ya casi!",
-    "reminderJ1Body": "¡Solo quedan {{hours}} h para {{event}}! ¿Tienes listo tu outfit? ✨"
+    "reminderJ1Body": "¡Solo quedan {{hours}} h para {{event}}! ¿Tienes listo tu outfit? ✨",
+    "reminderTodayTitle": "¡Es hoy!",
+    "reminderTodayBody": "{{event}} es hoy. ¿Tienes listo tu outfit? ✨"
   },
   "forgotPassword": {
     "veuillezSelectionnerSmsOuWhatsapp": "Elige entre SMS o WhatsApp.",

@@ -95,36 +95,77 @@ export default fp(async (fastify: FastifyInstance) => {
         fastify.log.error({ j3Err }, '[REMINDER_J3] Échec des rappels J-3')
       }
 
-      const setting1 = await (fastify as any).prisma.systemSetting.findUnique({ where: { key: 'EVENT_REMINDER_1_HOURS' } })
-      const hours1 = setting1 && !isNaN(Number(setting1.value)) ? Number(setting1.value) : 24
-      
       const setting2 = await (fastify as any).prisma.systemSetting.findUnique({ where: { key: 'EVENT_REMINDER_2_HOURS' } })
       const hours2 = setting2 && !isNaN(Number(setting2.value)) ? Number(setting2.value) : 2
 
-      // Check for Reminder 1
-      const targetTime1 = new Date(now.getTime() + hours1 * 60 * 60 * 1000)
-      const events1 = await (fastify as any).prisma.event.findMany({
-        where: {
-          status: 'PUBLISHED',
-          reminder24hSent: false,
-          startAt: { gte: now, lte: targetTime1 }
-        },
-        include: { bookings: { where: { status: 'CONFIRMED' } } }
-      })
+      // ── Rappels « veille » (REMINDER_J1) et « jour J » (REMINDER_TODAY) ──
+      // Décision par jour calendaire local (fuseau des événements), cf. dayReminderFor :
+      //  - événement aujourd'hui → « C'est aujourd'hui ! » (jamais « Plus que 24h ») ;
+      //  - événement demain (≤ 30 h) → rappel de la veille ;
+      //  - aucun envoi la nuit. Chaque palier est marqué AVANT l'envoi (pas de doublon).
+      try {
+        const { dayReminderFor } = await import('../config/event-time')
+        const candidates: Array<{
+          id: string
+          title: string
+          startAt: Date
+          reminder24hSent: boolean
+          reminderTodaySent: boolean
+          bookings: Array<{ userId: string }>
+        }> = await (fastify as any).prisma.event.findMany({
+          where: {
+            status: 'PUBLISHED',
+            startAt: { gt: now, lte: new Date(now.getTime() + 48 * 3600_000) },
+            OR: [{ reminder24hSent: false }, { reminderTodaySent: false }],
+          },
+          select: {
+            id: true, title: true, startAt: true, reminder24hSent: true, reminderTodaySent: true,
+            bookings: { where: { status: 'CONFIRMED' }, select: { userId: true } },
+          },
+          take: 500,
+        })
 
-      for (const ev of events1) {
-        if (ev.bookings.length > 0) {
-          const notifications = ev.bookings.map((b: any) => ({
-            userId: b.userId,
-            type: 'EVENT_REMINDER',
-            title: '⏰ Rappel d\'événement',
-            // Rappel de la veille (24 h par défaut) : « outfit » ; traduit côté app via data.kind
-            body: `Plus que ${hours1}h avant ${ev.title} ! Est-ce que votre outfit est prêt ? ✨`,
-            data: { eventId: ev.id, eventTitle: ev.title, hours: String(hours1), kind: 'REMINDER_J1', screen: 'event-details' }
-          }))
-          await createAndSendNotificationMany(fastify, notifications).catch(() => {})
+        for (const ev of candidates) {
+          const startAt = new Date(ev.startAt)
+          const kind = dayReminderFor(startAt, now, { j1: ev.reminder24hSent, today: ev.reminderTodaySent })
+          if (!kind) continue
+
+          if (kind === 'TODAY') {
+            // Le rappel du jour couvre aussi la veille ; s'il part déjà dans la fenêtre « imminent »,
+            // celui-ci est marqué envoyé pour ne pas recevoir deux push à la suite.
+            const imminent = startAt.getTime() - now.getTime() <= hours2 * 3600_000
+            const { count } = await (fastify as any).prisma.event.updateMany({
+              where: { id: ev.id, reminderTodaySent: false },
+              data: { reminderTodaySent: true, reminder24hSent: true, ...(imminent ? { reminder2hSent: true } : {}) },
+            })
+            if (count === 0 || ev.bookings.length === 0) continue
+            await createAndSendNotificationMany(fastify, ev.bookings.map((b) => ({
+              userId: b.userId,
+              type: 'EVENT_REMINDER',
+              title: '📅 C\'est aujourd\'hui !',
+              // Traduit côté app via data.kind (lib/notification-text.ts) ; ce texte sert au push natif
+              body: `${ev.title} a lieu aujourd'hui. Est-ce que votre outfit est prêt ? ✨`,
+              data: { eventId: ev.id, eventTitle: ev.title, kind: 'REMINDER_TODAY', screen: 'event-details' },
+            }))).catch(() => {})
+          } else {
+            const { count } = await (fastify as any).prisma.event.updateMany({
+              where: { id: ev.id, reminder24hSent: false },
+              data: { reminder24hSent: true },
+            })
+            if (count === 0 || ev.bookings.length === 0) continue
+            const hoursLeft = Math.max(1, Math.round((startAt.getTime() - now.getTime()) / 3600_000))
+            await createAndSendNotificationMany(fastify, ev.bookings.map((b) => ({
+              userId: b.userId,
+              type: 'EVENT_REMINDER',
+              title: '⏰ Rappel d\'événement',
+              // Rappel de la veille : « outfit » ; traduit côté app via data.kind
+              body: `Plus que ${hoursLeft}h avant ${ev.title} ! Est-ce que votre outfit est prêt ? ✨`,
+              data: { eventId: ev.id, eventTitle: ev.title, hours: String(hoursLeft), kind: 'REMINDER_J1', screen: 'event-details' },
+            }))).catch(() => {})
+          }
         }
-        await (fastify as any).prisma.event.update({ where: { id: ev.id }, data: { reminder24hSent: true } })
+      } catch (dayErr: any) {
+        fastify.log.error({ dayErr }, '[REMINDER_J1/TODAY] Échec des rappels veille / jour J')
       }
 
       // Check for Reminder 2

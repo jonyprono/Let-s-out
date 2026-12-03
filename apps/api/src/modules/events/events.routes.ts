@@ -1465,7 +1465,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
         await createAndSendNotification(app, {
           userId: event.creatorId,
           type: 'JOIN_CONFIRMED',
-          title: '🎉 Nouveau participant !',
+          title: '🎉 Nouveau Outster !',
           body: `${userName} a rejoint votre événement "${event.title}".`,
           data: { eventId: id, bookingId: booking.id, joinerId: sub, screen: 'event-details' }
         })
@@ -2033,7 +2033,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
       await createAndSendNotification(app, {
         userId: event.creatorId,
         type: 'JOIN_CONFIRMED',
-        title: '🔐 Nouveau participant (privé)',
+        title: '🔐 Nouveau Outster (privé)',
         body: `${userName} a rejoint "${event.title}" via le code privé.`,
         data: { eventId: event.id, bookingId: booking.id, joinerId: sub, screen: 'event-details' }
       })

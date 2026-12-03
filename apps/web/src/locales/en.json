@@ -2292,7 +2292,11 @@
     "aucunBadgeObtenu": "No badges earned",
     "tousLesBadgesSontObtenus": "All the badges have been earned!",
     "continuezAEtreActifPour": "Keep active to earn some.",
-    "title": "My Badges & Rewards"
+    "title": "My Badges & Rewards",
+    "earlyAdopterDescription": "Reserved for the first {{count}} users who signed up to Let's Out. Thanks for believing in us from day one!",
+    "obtenuLe": "Earned on {{date}}",
+    "badgeObtenu": "Badge earned!",
+    "enAttente": "Pending"
   },
   "notifications": {
     "reponseCommentaire": "Reply to your comment",
@@ -2354,7 +2358,9 @@
     "reminderJ3Title": "3 days to go!",
     "reminderJ3Body": "3 days until {{event}}! Get ready.",
     "reminderJ1Title": "Almost there!",
-    "reminderJ1Body": "Only {{hours}}h until {{event}}! Is your outfit ready? ✨"
+    "reminderJ1Body": "Only {{hours}}h until {{event}}! Is your outfit ready? ✨",
+    "reminderTodayTitle": "It's today!",
+    "reminderTodayBody": "{{event}} is happening today. Is your outfit ready? ✨"
   },
   "forgotPassword": {
     "veuillezSelectionnerSmsOuWhatsapp": "Please select SMS or WhatsApp.",

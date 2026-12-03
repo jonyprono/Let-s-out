@@ -224,6 +224,8 @@ async function bootstrap() {
       { table: 'profiles', column: 'kycDocumentType', migration: 'add_kyc_document_type' },
       // 20261124000000_event_reminder_72h
       { table: 'events', column: 'reminder72hSent', migration: 'event_reminder_72h' },
+      // 20261203000000_event_reminder_today
+      { table: 'events', column: 'reminderTodaySent', migration: 'event_reminder_today' },
     ]
 
     // Table-level checks: { table, migration } — table must exist

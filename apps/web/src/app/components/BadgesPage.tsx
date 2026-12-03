@@ -7,6 +7,7 @@ import { ChevronLeft, X, Lock } from 'lucide-react'
 import { intlLocale } from '@/lib/locale'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/lib/i18n'
+import { badgeDescription } from '@/lib/badge-text'
 // ── Types ──────────────────────────────────────────────────────────────────────
 
 type Rule = { field: string; operator: 'EQ' | 'GT' | 'GTE' | 'LT' | 'LTE'; value: number }
@@ -139,7 +140,7 @@ function BadgeDetailModal({
           <h2 className="text-[20px] font-bold text-black mb-2 leading-tight">{badge.name}</h2>
 
           {/* Description */}
-          <p className="text-[14px] text-gray-500 leading-relaxed mb-5">{badge.description}</p>
+          <p className="text-[14px] text-gray-500 leading-relaxed mb-5">{badgeDescription(badge)}</p>
 
           {/* XP Reward */}
           {badge.xpReward > 0 && (
@@ -156,10 +157,10 @@ function BadgeDetailModal({
                 <div className="flex items-center gap-2 bg-green-50 border border-green-100 rounded-xl px-4 py-3">
                   <span className="text-lg">✅</span>
                   <div className="text-left">
-                    <p className="text-[13px] font-bold text-green-700">Badge obtenu !</p>
+                    <p className="text-[13px] font-bold text-green-700">{t('badgesPage.badgeObtenu')}</p>
                     {badge.earnedAt && (
                       <p className="text-[11px] text-green-600">
-                        Le {new Date(badge.earnedAt).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'long', year: 'numeric' })}
+                        {t('badgesPage.obtenuLe', { date: new Date(badge.earnedAt).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) })}
                       </p>
                     )}
                   </div>
@@ -238,7 +239,7 @@ function BadgeCard({
           {new Date(badge.earnedAt).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' })}
         </span>
       ) : (
-        <span className="text-[8px] text-gray-300 mt-auto">En attente</span>
+        <span className="text-[8px] text-gray-300 mt-auto">{i18n.t('badgesPage.enAttente')}</span>
       )}
     </button>
   )

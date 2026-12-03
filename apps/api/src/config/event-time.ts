@@ -17,6 +17,15 @@ export const REMINDER_J3_HOURS = 72
 /** …mais encore à plus de 48 h (sinon trop tard pour un « J-3 » : marqué envoyé sans notification) */
 export const REMINDER_J3_MIN_LEAD_HOURS = 48
 
+/** Rappel de la veille : seulement si l'événement a lieu DEMAIN (jour calendaire) et commence dans 30 h au plus */
+export const REMINDER_J1_MAX_LEAD_HOURS = 30
+/**
+ * Plage horaire locale (fuseau des événements) des rappels veille / jour J : pas de push la nuit.
+ * Envoi possible de 7 h 00 à 21 h 59.
+ */
+export const REMINDER_SEND_FROM_HOUR = 7
+export const REMINDER_SEND_UNTIL_HOUR = 22
+
 /** Jour calendaire (AAAA-MM-JJ) d'un instant dans le fuseau des événements */
 export function eventDayKey(d: Date, timeZone: string = EVENT_TIMEZONE): string {
   try {
@@ -24,6 +33,47 @@ export function eventDayKey(d: Date, timeZone: string = EVENT_TIMEZONE): string 
   } catch {
     return d.toISOString().slice(0, 10)
   }
+}
+
+/** Jour calendaire suivant une clé AAAA-MM-JJ */
+export function nextDayKey(dayKey: string): string {
+  const d = new Date(`${dayKey}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
+}
+
+/** Heure locale (0-23) d'un instant dans le fuseau des événements */
+export function eventLocalHour(d: Date, timeZone: string = EVENT_TIMEZONE): number {
+  try {
+    const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(d))
+    return Number.isFinite(h) ? h : d.getUTCHours()
+  } catch {
+    return d.getUTCHours()
+  }
+}
+
+/**
+ * Rappel « jour » à envoyer maintenant pour un événement à venir :
+ *  - 'TODAY' : l'événement a lieu aujourd'hui (jour calendaire local) → « C'est aujourd'hui ! »
+ *  - 'J1'    : l'événement a lieu demain et commence dans REMINDER_J1_MAX_LEAD_HOURS au plus → veille
+ *  - null    : rien pour l'instant (trop tôt, de nuit, déjà commencé ou déjà envoyé)
+ * Un événement du jour même ne reçoit JAMAIS le rappel de la veille.
+ */
+export function dayReminderFor(
+  startAt: Date,
+  now: Date,
+  sent: { j1: boolean; today: boolean },
+  timeZone: string = EVENT_TIMEZONE,
+): 'TODAY' | 'J1' | null {
+  if (startAt.getTime() <= now.getTime()) return null
+  const hour = eventLocalHour(now, timeZone)
+  if (hour < REMINDER_SEND_FROM_HOUR || hour >= REMINDER_SEND_UNTIL_HOUR) return null
+  const today = eventDayKey(now, timeZone)
+  const eventDay = eventDayKey(startAt, timeZone)
+  if (eventDay === today) return sent.today ? null : 'TODAY'
+  const hoursLeft = (startAt.getTime() - now.getTime()) / 3600_000
+  if (eventDay === nextDayKey(today) && hoursLeft <= REMINDER_J1_MAX_LEAD_HOURS) return sent.j1 ? null : 'J1'
+  return null
 }
 
 /** Fin effective d'un événement pour le contrôle d'entrée */

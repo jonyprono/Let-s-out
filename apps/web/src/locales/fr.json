@@ -2293,7 +2293,11 @@
     "aucunBadgeObtenu": "Aucun badge obtenu",
     "tousLesBadgesSontObtenus": "Tous les badges sont obtenus !",
     "continuezAEtreActifPour": "Continuez à être actif pour en gagner.",
-    "title": "Mes Badges & Récompenses"
+    "title": "Mes Badges & Récompenses",
+    "earlyAdopterDescription": "Réservé aux {{count}} premiers utilisateurs inscrits sur Let's Out. Merci d'avoir cru en nous dès le début !",
+    "obtenuLe": "Obtenu le {{date}}",
+    "badgeObtenu": "Badge obtenu !",
+    "enAttente": "En attente"
   },
   "notifications": {
     "reponseCommentaire": "Réponse à votre commentaire",
@@ -2355,7 +2359,9 @@
     "reminderJ3Title": "J-3 !",
     "reminderJ3Body": "J-3 avant {{event}} ! Préparez-vous.",
     "reminderJ1Title": "C'est bientôt !",
-    "reminderJ1Body": "Plus que {{hours}}h avant {{event}} ! Est-ce que votre outfit est prêt ? ✨"
+    "reminderJ1Body": "Plus que {{hours}}h avant {{event}} ! Est-ce que votre outfit est prêt ? ✨",
+    "reminderTodayTitle": "C'est aujourd'hui !",
+    "reminderTodayBody": "{{event}} a lieu aujourd'hui. Est-ce que votre outfit est prêt ? ✨"
   },
   "forgotPassword": {
     "veuillezSelectionnerSmsOuWhatsapp": "Veuillez sélectionner SMS ou Whatsapp.",

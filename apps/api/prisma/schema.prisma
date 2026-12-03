@@ -259,7 +259,8 @@ model Event {
   videos                  EventVideo[]
   reports                 Report[]
   reminder72hSent         Boolean                    @default(false) // Rappel J-3 envoyé
-  reminder24hSent         Boolean                    @default(false)
+  reminder24hSent         Boolean                    @default(false) // Rappel de la veille envoyé
+  reminderTodaySent       Boolean                    @default(false) // Rappel « C'est aujourd'hui ! » envoyé
   reminder2hSent          Boolean                    @default(false)
   genderRestriction       GenderRestriction          @default(ANY)
 

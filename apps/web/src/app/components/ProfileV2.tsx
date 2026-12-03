@@ -7,6 +7,7 @@ import { EditProfileModal } from '@/features/users/components/EditProfileModal';
 import { InterestsSheet } from '@/features/users/components/InterestsSheet';
 import { UpcomingEventsSheet, type UpcomingEventItem } from '@/features/users/components/UpcomingEventsSheet';
 import { runAfterSheetClosed } from '@/components/ui/bottom-sheet';
+import { BadgeDetailSheet, type ProfileBadge } from '@/features/users/components/BadgeDetailSheet';
 import { eventTimeStatus } from '@/lib/event-status';
 import { SafeImage } from '@/components/shared/SafeImage';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -117,6 +118,7 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
   })();
   const upcomingEvents = upcomingItems.slice(0, 5).map((i) => i.event);
   const [showUpcomingSheet, setShowUpcomingSheet] = useState(false);
+  const [selectedBadge, setSelectedBadge] = useState<{ badge: ProfileBadge; earnedAt: string | null } | null>(null);
   const friends = friendsData ?? [];
 
   // From API: real friendship & follow state
@@ -593,14 +595,17 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
                   </div>
                 ) : (
                   displayProfile?.user?.badges?.length > 0 ? (
-                    displayProfile.user.badges.map((userBadge: any) => (
-                      <div
+                    displayProfile.user.badges.map((userBadge: { id: string; earnedAt?: string | null; badge?: ProfileBadge | null }) => (
+                      <button
+                        type="button"
                         key={userBadge.id}
-                        className="w-[87px] h-[84px] rounded-[8px] flex flex-col items-center justify-center gap-2 flex-shrink-0 bg-[#FAFAFA] dark:bg-[#1A1A1A] border border-gray-100 dark:border-white/5"
+                        onClick={() => userBadge.badge && setSelectedBadge({ badge: userBadge.badge, earnedAt: userBadge.earnedAt ?? null })}
+                        aria-label={userBadge.badge?.name || 'Badge'}
+                        className="w-[87px] h-[84px] rounded-[8px] flex flex-col items-center justify-center gap-2 flex-shrink-0 bg-[#FAFAFA] dark:bg-[#1A1A1A] border border-gray-100 dark:border-white/5 cursor-pointer active:scale-95 transition-transform"
                       >
                         <div className="text-2xl">{userBadge.badge?.icon || '🏅'}</div>
                         <span className="text-[10px] font-bold text-[#1B1818] dark:text-white text-center leading-[12px] whitespace-pre-wrap">{userBadge.badge?.name || 'Badge'}</span>
-                      </div>
+                      </button>
                     ))
                   ) : (
                     <p className="text-[12px] text-gray-400 italic"><span>{t('profileV2.aucunBadgeObtenu')}</span></p>
@@ -608,6 +613,12 @@ export function ProfileV2({ onNavigate }: ProfileProps) {
                 )}
               </div>
             </div>
+
+            <BadgeDetailSheet
+              badge={selectedBadge?.badge ?? null}
+              earnedAt={selectedBadge?.earnedAt}
+              onClose={() => setSelectedBadge(null)}
+            />
 
             {/* Prochains Événements */}
             <UpcomingEventsSheet

@@ -900,7 +900,7 @@ async function processConfirmedBooking(
     const payerName = payer?.displayName || 'Quelqu\'un'
     // Si contribution anonyme : on masque le nom dans le message système du chat
     const systemMsg = isNewParticipant
-      ? (isAnonymous ? '🎉 Un nouveau participant a rejoint l\'événement !' : `🎉 ${payerName} a rejoint l'événement !`)
+      ? (isAnonymous ? '🎉 Un nouvel Outster a rejoint l\'événement !' : `🎉 ${payerName} a rejoint l'événement !`)
       : (isAnonymous ? `💰 Une contribution anonyme de ${amount.toLocaleString()} F CFA a été ajoutée à la cagnotte !` : `💰 ${payerName} a contribué ${amount.toLocaleString()} F CFA à la cagnotte !`)
     await app.prisma.message.create({
       data: {
@@ -941,10 +941,10 @@ async function processConfirmedBooking(
       await createAndSendNotification(app, {
         userId: event.creatorId,
         type: 'JOIN_CONFIRMED',
-        title: '🎉 Nouveau participant !',
+        title: '🎉 Nouveau Outster !',
         // Ne jamais révéler le nom si contribution anonyme
         body: isAnonymous
-          ? `Un nouveau participant a payé et rejoint votre événement "${event.title}".`
+          ? `Un nouvel Outster a payé et rejoint votre événement "${event.title}".`
           : `${payerName} a payé et rejoint votre événement "${event.title}".`,
         data: { eventId, amount: String(amount), screen: 'event-details' },
       })
