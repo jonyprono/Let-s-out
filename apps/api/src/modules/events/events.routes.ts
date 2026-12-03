@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { randomBytes } from 'crypto'
 import { findEventByShareCode } from '../../services/event-share-code.service'
@@ -9,6 +10,7 @@ import { eventGenderDenial } from '../../services/signup-policy.service'
 import { isKycVerified } from '../../services/kyc.service'
 import { isOwnMedicalProofRef, PUBLIC_PARTNER_ORG_SELECT } from '../charities/charities.routes'
 import { checkInTicket, ensureTicketToken, parseTicketPayload, ticketQrPayload, ticketQrPng } from '../../services/ticket.service'
+import { eventTimeWhere } from './event-time-where'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -237,9 +239,8 @@ export default async function eventsRoutes(app: FastifyInstance) {
       where: {
         userId: sub,
         status: 'CONFIRMED',
-        event: {
-          endAt: { lt: new Date() },
-        },
+        // Terminé selon la fin effective (sans heure de fin : à minuit le jour même)
+        event: eventTimeWhere(app.prisma).ended,
       },
       include: {
         event: {
@@ -406,15 +407,20 @@ export default async function eventsRoutes(app: FastifyInstance) {
       ...(blockedCreatorIds.length > 0 && { creatorId: { notIn: blockedCreatorIds } }),
     };
 
+    // Fin EFFECTIVE : un événement sans heure de fin reste « En cours » jusqu'à minuit le jour même
+    const timeWhere = eventTimeWhere(app.prisma, now);
+    const addTimeCondition = (cond: Prisma.EventWhereInput) => {
+      whereClause.AND = [...(whereClause.AND ?? []), cond];
+    };
+
     if (isRecentlyEnded) {
       // Events that ended within the last 7 days
-      whereClause.endAt = { gte: sevenDaysAgo, lt: now };
+      addTimeCondition(timeWhere.endedSince(sevenDaysAgo));
     } else if (ongoing === 'true') {
-      whereClause.startAt = { lte: now };
-      whereClause.endAt = { gte: now };
+      addTimeCondition(timeWhere.live);
     } else if (isUpcoming) {
       // Upcoming or live events (not finished)
-      whereClause.endAt = { gte: now };
+      addTimeCondition(timeWhere.notEnded);
       if (startDateBoundary) {
         whereClause.startAt = { gte: startDateBoundary };
       }
@@ -424,7 +430,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
       if (endDateBoundary) whereClause.startAt.lt = endDateBoundary;
     } else if (!search) {
       // General public listing: automatically exclude events older than 7 days
-      whereClause.endAt = { gte: sevenDaysAgo };
+      addTimeCondition(timeWhere.notEndedBefore(sevenDaysAgo));
     }
 
     const orderByClause = isRecentlyEnded ? { endAt: 'desc' as const } : { startAt: 'asc' as const };

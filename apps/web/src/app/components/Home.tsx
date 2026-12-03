@@ -35,6 +35,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { apiClient } from '@/lib/api-client';
 import { useTranslation } from 'react-i18next';
 import { PageVerifiedBadge } from '@/features/pages/components/PageVerifiedBadge'
+import { isEventLive } from '@/lib/event-status'
 
 interface HomeProps {
   userData: any;
@@ -935,11 +936,11 @@ export function Home({ userData, onNavigate }: HomeProps) {
       // 2. Time filter
       if (activeFilter && activeFilter !== 'discover') {
         const start = ev?.startAt ? new Date(ev.startAt) : null;
-        const end = (ev as any)?.endAt ? new Date((ev as any).endAt) : null;
         if (!start) return false;
         
         if (activeFilter === 'ongoing') {
-          return start <= now && (!end || end >= now);
+          // En cours : sans heure de fin, jusqu'à la fin de la journée (règle partagée)
+          return isEventLive(ev, now);
         } else if (activeFilter === 'tonight') {
           const todayEvening = new Date(now); todayEvening.setHours(18, 0, 0, 0);
           const tomorrowMorning = new Date(now); tomorrowMorning.setDate(now.getDate() + 1); tomorrowMorning.setHours(6, 0, 0, 0);

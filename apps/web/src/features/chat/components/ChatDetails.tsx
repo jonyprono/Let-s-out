@@ -130,6 +130,31 @@ function pauseAllMedia(except?: HTMLMediaElement | null) {
   })
 }
 
+/** Citation jointe à un vocal envoyé en réponse */
+type VoiceReplyFields = { replyToId?: string; _replyTo?: Message }
+
+/** État d'un enregistrement vocal : tout ce qui lui appartient, isolé des enregistrements suivants. */
+type VoiceRecordingSession = {
+  recorder: MediaRecorder
+  stream: MediaStream
+  chunks: Blob[]
+  startedAt: number
+  cancelled: boolean
+}
+
+/** Arrête le recorder (si besoin) et attend l'événement `stop`, après le dernier `dataavailable`. */
+function stopVoiceRecorder(recorder: MediaRecorder): Promise<void> {
+  return new Promise((resolve) => {
+    if (recorder.state === 'inactive') { resolve(); return }
+    recorder.addEventListener('stop', () => resolve(), { once: true })
+    try {
+      recorder.stop()
+    } catch {
+      resolve()
+    }
+  })
+}
+
 const formatMediaTime = (secs: number) => {
   if (!secs || !Number.isFinite(secs)) return '0:00'
   const m = Math.floor(secs / 60)
@@ -573,7 +598,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     staleTime: 5_000,
     refetchOnWindowFocus: true,
   })
-  const { mutate: sendMsg } = useSendMessage(id!)
+  const { mutate: sendMsg, mutateAsync: sendMsgAsync } = useSendMessage(id!)
   const { data: presence } = useConversationPresence(id!)
   const isGroup = conversation?.isGroup ?? false
   
@@ -677,10 +702,12 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   // Voice recording states
   const [isRecording, setIsRecording] = useState(false)
   const [recordingTime, setRecordingTime] = useState(0)
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
-  const audioChunksRef = useRef<Blob[]>([])
+  // Une session par enregistrement : recorder, flux micro et morceaux audio sont propres à chaque
+  // vocal. Un vocal encore en cours d'envoi ne partage donc rien avec le suivant (plus de morceaux
+  // vidés ou mélangés quand on enchaîne deux vocaux).
+  const recordingSessionRef = useRef<VoiceRecordingSession | null>(null)
+  const isStartingRecordingRef = useRef(false)
   const recordingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const isCancelledRef = useRef(false)
 
   // Scroll to bottom (flex-col-reverse: scrollTop = 0 is the visual bottom)
   const scrollToBottom = useCallback((smooth = true) => {
@@ -954,82 +981,99 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
   }
 
   // Voice Notes
+  const clearRecordingTimer = () => {
+    if (recordingIntervalRef.current) {
+      clearInterval(recordingIntervalRef.current)
+      recordingIntervalRef.current = null
+    }
+  }
+
+  // Sortie de la discussion pendant un enregistrement : micro coupé, rien n'est envoyé
+  useEffect(() => () => {
+    if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current)
+    const session = recordingSessionRef.current
+    recordingSessionRef.current = null
+    if (!session) return
+    session.cancelled = true
+    void stopVoiceRecorder(session.recorder).then(() => session.stream.getTracks().forEach((track) => track.stop()))
+  }, [])
+
+  /**
+   * Envoi d'un vocal finalisé : aperçu immédiat, upload, puis message.
+   * En cas d'échec, le vocal n'est jamais perdu en silence : message d'erreur + « Réessayer ».
+   */
+  const sendVoiceNote = async (file: File, replyFields: VoiceReplyFields) => {
+    const tempId = `optimistic-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const localUrl = URL.createObjectURL(file)
+    const optimisticVoice = {
+      id: tempId,
+      content: localUrl,
+      type: 'AUDIO',
+      senderId: user?.id || '',
+      conversationId: id,
+      createdAt: new Date().toISOString(),
+      isDeleted: false,
+      reactions: [],
+      sender: { id: user?.id, profile: user?.profile },
+      ...(replyFields._replyTo ? { replyToId: replyFields.replyToId, replyTo: replyFields._replyTo } : {}),
+      _optimistic: true,
+    } as unknown as Message
+    const removeOptimistic = () =>
+      qc.setQueryData<Message[]>(['chat', 'messages', id], (old = []) => old.filter((m) => m.id !== tempId))
+    const reportFailure = () => {
+      toast.error(t('chatDetails.voiceNoteSendFailed'), {
+        duration: 20000,
+        action: { label: t('chatDetails.voiceNoteRetry'), onClick: () => { void sendVoiceNote(file, replyFields) } },
+      })
+    }
+
+    // Prepend so the newest message is at index 0 (bottom of flex-col-reverse)
+    qc.setQueryData<Message[]>(['chat', 'messages', id], (old = []) => [optimisticVoice, ...old])
+    scrollToBottomAfterSend()
+
+    try {
+      const url = await chatApi.uploadMedia(file)
+      // Le message optimiste du hook d'envoi prend le relais de l'aperçu local
+      removeOptimistic()
+      await sendMsgAsync({ content: url, type: 'AUDIO', ...replyFields })
+      // Copie locale (galerie de l'app) : après l'envoi et sans le bloquer
+      void saveFileLocally(file, file.name)
+    } catch {
+      removeOptimistic()
+      reportFailure()
+    } finally {
+      URL.revokeObjectURL(localUrl)
+    }
+  }
+
   const startRecording = async () => {
+    // Un seul enregistrement à la fois (double appui sur le micro ignoré)
+    if (recordingSessionRef.current || isStartingRecordingRef.current) return
+    isStartingRecordingRef.current = true
+    let stream: MediaStream | null = null
     try {
       // Aucun vocal / média ne doit être capté par le micro pendant l'enregistrement
       pauseAllMedia()
-      isCancelledRef.current = false
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const recorder = new MediaRecorder(stream)
-      mediaRecorderRef.current = recorder
-      audioChunksRef.current = []
-
+      const session: VoiceRecordingSession = { recorder, stream, chunks: [], startedAt: Date.now(), cancelled: false }
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data)
+        if (e.data.size > 0) session.chunks.push(e.data)
       }
-
-      recorder.onstop = async () => {
-        stream.getTracks().forEach(track => track.stop())
-        if (isCancelledRef.current) return
-        
-        if (audioChunksRef.current.length > 0) {
-          const mimeType = recorder.mimeType || 'audio/webm'
-          const audioBlob = new Blob(audioChunksRef.current, { type: mimeType })
-          const ext = mimeType.includes('mp4') ? 'mp4' : 'webm'
-          const file = new File([audioBlob], `voice-note-${Date.now()}.${ext}`, { type: mimeType })
-          
-          const tempId = `optimistic-${Date.now()}`
-          const localUrl = URL.createObjectURL(audioBlob)
-          // Citation éventuelle (vocal envoyé en réponse à un message)
-          const currentReply = replyToMsgRef.current
-          // `any` comme les autres envois (handleSendText / handleFileUpload) : _replyTo est un aperçu partiel du Message
-          const replyFields: any = currentReply ? {
-            replyToId: currentReply.id,
-            _replyTo: { id: currentReply.id, content: currentReply.content, type: currentReply.type, sender: { profile: { displayName: currentReply.senderName } } },
-          } : {}
-          setReplyToMsg(null)
-
-          // Prepend so the newest message is at index 0 (bottom of flex-col-reverse)
-          qc.setQueryData<any[]>(['chat', 'messages', id], (old = []) => [
-            {
-              id: tempId,
-              content: localUrl,
-              type: 'AUDIO',
-              senderId: user?.id || '',
-              conversationId: id,
-              createdAt: new Date().toISOString(),
-              isDeleted: false,
-              reactions: [],
-              sender: { id: user?.id, profile: user?.profile },
-              ...(currentReply ? { replyToId: currentReply.id, replyTo: replyFields._replyTo } : {}),
-              _optimistic: true,
-            },
-            ...old,
-          ])
-          scrollToBottomAfterSend()
-
-          try {
-            if (Capacitor.isNativePlatform()) {
-              await saveFileLocally(audioBlob, file.name)
-            }
-            const url = await chatApi.uploadMedia(file)
-            sendMsg({ content: url, type: 'AUDIO', ...replyFields })
-          } catch (e) {
-            toast.error(t('chatDetails.erreurDEnvoiDeLa'))
-          } finally {
-            qc.setQueryData<any[]>(['chat', 'messages', id], (old = []) => old.filter(m => m.id !== tempId))
-          }
-        }
-      }
-
       recorder.start()
-      setIsRecording(true)
+      recordingSessionRef.current = session
+
       setRecordingTime(0)
+      setIsRecording(true)
+      clearRecordingTimer()
+      // Durée calculée depuis le début réel (pas de dérive sur les longs vocaux)
       recordingIntervalRef.current = setInterval(() => {
-        setRecordingTime(prev => prev + 1)
-      }, 1000)
-    } catch (e: any) {
-      if (e?.name === 'NotAllowedError' || e?.name === 'PermissionDeniedError') {
+        setRecordingTime(Math.floor((Date.now() - session.startedAt) / 1000))
+      }, 500)
+    } catch (e: unknown) {
+      stream?.getTracks().forEach((track) => track.stop())
+      const errorName = e instanceof Error ? e.name : ''
+      if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
         toast.error(t('chatDetails.accesAuMicrophoneRefuseOuverture'))
         setTimeout(() => {
           import('capacitor-native-settings').then(({ NativeSettings, AndroidSettings, IOSSettings }) => {
@@ -1042,25 +1086,53 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       } else {
         toast.error(t('chatDetails.impossibleDAccederAuMicrophone'))
       }
+    } finally {
+      isStartingRecordingRef.current = false
     }
   }
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop()
-      setIsRecording(false)
-      if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current)
+  /** Bouton Envoyer : attend la fin réelle de l'enregistrement (dernier morceau reçu) avant d'assembler le vocal. */
+  const stopRecording = async () => {
+    const session = recordingSessionRef.current
+    if (!session) return
+    // Libéré tout de suite : un nouveau vocal peut démarrer pendant que celui-ci part
+    recordingSessionRef.current = null
+    clearRecordingTimer()
+    setIsRecording(false)
+    setRecordingTime(0)
+
+    // Citation éventuelle (vocal envoyé en réponse à un message), figée au moment de l'envoi
+    const currentReply = replyToMsgRef.current
+    const replyFields: VoiceReplyFields = currentReply ? {
+      replyToId: currentReply.id,
+      _replyTo: { id: currentReply.id, content: currentReply.content, type: currentReply.type, sender: { profile: { displayName: currentReply.senderName } } } as unknown as Message,
+    } : {}
+    setReplyToMsg(null)
+
+    await stopVoiceRecorder(session.recorder)
+    session.stream.getTracks().forEach((track) => track.stop())
+    if (session.cancelled) return
+
+    const mimeType = (session.recorder.mimeType || session.chunks[0]?.type || 'audio/webm').split(';')[0]
+    const audioBlob = new Blob(session.chunks, { type: mimeType })
+    if (audioBlob.size === 0) {
+      toast.error(t('chatDetails.voiceNoteEmpty'))
+      return
     }
+    const ext = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('aac') ? 'aac' : 'webm'
+    const file = new File([audioBlob], `voice-note-${Date.now()}.${ext}`, { type: mimeType })
+    await sendVoiceNote(file, replyFields)
   }
 
   const cancelRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      isCancelledRef.current = true
-      audioChunksRef.current = [] // clear chunks to prevent upload
-      mediaRecorderRef.current.stop()
-      setIsRecording(false)
-      if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current)
-    }
+    const session = recordingSessionRef.current
+    if (!session) return
+    session.cancelled = true
+    recordingSessionRef.current = null
+    clearRecordingTimer()
+    setIsRecording(false)
+    setRecordingTime(0)
+    void stopVoiceRecorder(session.recorder).then(() => session.stream.getTracks().forEach((track) => track.stop()))
   }
 
   const formatRecordingTime = (seconds: number) => {

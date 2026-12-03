@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { LiveBadge } from '@/components/ui/LiveBadge'
-import { isEventLive } from '@/lib/event-status'
+import { isEventEnded, isEventLive } from '@/lib/event-status'
 import { useParams, useNavigate } from 'react-router'
 import { EventReactions } from '@/features/events/components/EventReactions'
 import { EventComments } from '@/features/events/components/EventComments'
@@ -597,8 +597,8 @@ export function EventDetails({ onBack }: EventDetailsProps) {
   const attendeeCount = event._count?.bookings ?? event.currentAttendees ?? 0
   const maxAttendees = event.maxAttendees
   const isFull = maxAttendees != null && maxAttendees > 0 && attendeeCount >= maxAttendees
-  const isPastEvent = event?.startAt ? parseSafeDate(event.startAt) < new Date() : false
-  const isEventEnded = event?.endAt ? parseSafeDate(event.endAt) < new Date() : isPastEvent
+  // Terminé selon la fin effective (sans heure de fin : à minuit) ou clôture par l'organisateur
+  const isEventFinished = isEventEnded(event)
   const deadline = event?.registrationDeadline || event?.startAt || event?.date
   const isPastDeadline = deadline ? parseSafeDate(deadline) < new Date() : false
 
@@ -1045,7 +1045,7 @@ export function EventDetails({ onBack }: EventDetailsProps) {
                 <EventTicketingBlock
                   eventId={event.id}
                   hasTickets={hasRealTickets(event, myBookingData)}
-                  isEnded={isEventEnded}
+                  isEnded={isEventFinished}
                   onBuy={() => {
                     if (!user) { toast.error(t('eventDetails.toasts.loginToJoin')); navigate('/login'); return }
                     setShowTicketPurchase(true)
@@ -1173,15 +1173,15 @@ export function EventDetails({ onBack }: EventDetailsProps) {
               <Button
                 onClick={() => {
                   if (isPastDeadline) return toast.info(t('eventDetails.toasts.regClosed'));
-                  if (isEventEnded) return toast.info(t('eventDetails.toasts.eventEnded'));
+                  if (isEventFinished) return toast.info(t('eventDetails.toasts.eventEnded'));
                   handleJoin();
                 }}
-                disabled={joinMutation.isPending || isFull || isPastDeadline || isEventEnded || bookingLoading}
+                disabled={joinMutation.isPending || isFull || isPastDeadline || isEventFinished || bookingLoading}
                 className="flex-[0.6] rounded-full font-medium text-[14px] font-poppins"
               >
                 {joinMutation.isPending || bookingLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
-                ) : isEventEnded ? (
+                ) : isEventFinished ? (
                   t('eventDetails.ended')
                 ) : isFull ? (
                   t('eventDetails.full')
@@ -1215,15 +1215,15 @@ export function EventDetails({ onBack }: EventDetailsProps) {
             <Button
               onClick={() => {
                 if (isPastDeadline) return toast.info(t('eventDetails.toasts.regClosed'));
-                if (isEventEnded) return toast.info(t('eventDetails.toasts.eventEnded'));
+                if (isEventFinished) return toast.info(t('eventDetails.toasts.eventEnded'));
                 handleJoin();
               }}
-              disabled={joinMutation.isPending || isFull || isPastDeadline || isEventEnded || bookingLoading}
+              disabled={joinMutation.isPending || isFull || isPastDeadline || isEventFinished || bookingLoading}
               className="flex-1 rounded-full font-medium text-[14px] font-poppins"
             >
               {joinMutation.isPending || bookingLoading ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
-              ) : isEventEnded ? (
+              ) : isEventFinished ? (
                 t('eventDetails.ended')
               ) : isFull ? (
                 t('eventDetails.full')

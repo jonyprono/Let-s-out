@@ -6,6 +6,7 @@ import { apiClient } from '@/lib/api-client';
 import { RowEventCard } from '@/components/ui/event-cards-v2';
 import { useFavoritesStore } from '@/stores/favorites.store';
 import { useTranslation } from 'react-i18next'
+import { isEventEnded } from '@/lib/event-status'
 
 
 // ── MyEvents Page ────────────────────────────────────────────────────────────
@@ -40,13 +41,14 @@ export function MyEvents() {
   const now = new Date();
 
   // Created Filters
-  const createdOngoing = createdEvents.filter((e: any) => e.status === 'PUBLISHED' && new Date(e.endAt) >= now);
-  const createdPast = createdEvents.filter((e: any) => e.status === 'PUBLISHED' && new Date(e.endAt) < now);
+  // Terminé = fin effective dépassée (sans heure de fin : à minuit le jour même)
+  const createdOngoing = createdEvents.filter((e: any) => e.status === 'PUBLISHED' && !isEventEnded(e, now));
+  const createdPast = createdEvents.filter((e: any) => e.status === 'PUBLISHED' && isEventEnded(e, now));
   const createdDrafts = createdEvents.filter((e: any) => e.status === 'DRAFT');
 
   // Joined Filters
-  const joinedOngoing = joinedEvents.filter((e: any) => new Date(e.endAt) >= now);
-  const joinedPast = joinedEvents.filter((e: any) => new Date(e.endAt) < now);
+  const joinedOngoing = joinedEvents.filter((e: any) => !isEventEnded(e, now));
+  const joinedPast = joinedEvents.filter((e: any) => isEventEnded(e, now));
 
   const displayedEvents = useMemo(() => {
     if (mainTab === 'created') {

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { LiveBadge } from '@/components/ui/LiveBadge';
-import { isEventLive } from '@/lib/event-status';
+import { isEventEnded as isEventEndedAt, isEventLive } from '@/lib/event-status';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { BackButton } from '@/components/ui/BackButton';
@@ -333,7 +333,7 @@ function TabDetails({ event, isCreator }: { event: any, isCreator?: boolean }) {
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const qc = useQueryClient();
-  const isEventEnded = event.endAt ? new Date(event.endAt) < new Date() : false;
+  const isEventEnded = isEventEndedAt(event);
   const { user: me } = useAuthStore();
   // Événement terminé : « Programmer une nouvelle édition » (créateur) et report de la date, possible
   // seulement sans argent en jeu (même règle côté API : RESCHEDULE_PAID_EVENT).

@@ -7,6 +7,7 @@ import { TopBar } from '@/components/ui/TopBar'
 import { SafeImage } from '@/components/shared/SafeImage'
 import { MyTicketModal } from '@/features/events/components/MyTicketModal'
 import { ticketingApi, ticketingKeys, type AccessTicketSummary } from '@/features/ticketing/api'
+import { isEventEnded } from '@/lib/event-status'
 
 /**
  * Rubrique « Mes billets » : tous les billets d'accès (QR) de l'utilisateur, gratuits ou payants,
@@ -24,12 +25,13 @@ export function MyTicketsPage() {
   })
 
   const { upcoming, past } = useMemo(() => {
-    const now = Date.now()
+    const now = new Date()
     const list = data ?? []
+    // Fin effective (sans heure de fin : billet « à venir / en cours » jusqu'à minuit)
     return {
-      upcoming: list.filter((x) => new Date(x.endAt).getTime() >= now),
+      upcoming: list.filter((x) => !isEventEnded(x, now)),
       // Passés : du plus récent au plus ancien
-      past: list.filter((x) => new Date(x.endAt).getTime() < now).reverse(),
+      past: list.filter((x) => isEventEnded(x, now)).reverse(),
     }
   }, [data])
 

@@ -41,6 +41,7 @@ interface ExplorerProps {
 // Filtres supprimés
 
 import { EVENT_CATEGORIES, eventCategoryLabel } from '@/lib/event-categories';
+import { eventEffectiveEnd, isEventEnded, isEventLive } from '@/lib/event-status';
 
 // Filter tabs — pill style with border
 const filterTabs = [
@@ -450,9 +451,8 @@ export function Explorer({ onNavigate }: ExplorerProps) {
   const filteredEvents = rawEvents.filter(ev => {
     if (!ev) return false;
 
-    // Strict cutoff: event must not have ended in the past
-    const end = (ev as any)?.endAt ? new Date((ev as any).endAt) : (ev.startAt ? new Date(ev.startAt) : null);
-    if (end && end < now) {
+    // Strict cutoff: event must not have ended (fin effective : sans heure de fin → fin de journée)
+    if (isEventEnded(ev, now)) {
       return false; // Eliminate all past events from main active listings
     }
 
@@ -470,8 +470,7 @@ export function Explorer({ onNavigate }: ExplorerProps) {
     let tabMatch = true;
     if (tabFilter === 'ongoing') {
       // En ce moment : a commencé et pas encore terminé
-      const start = ev?.startAt ? new Date(ev.startAt) : null;
-      tabMatch = !!start && start <= now && (!end || end >= now);
+      tabMatch = isEventLive(ev, now);
     } else if (tabFilter === 'tonight') {
       // Ce soir : entre ce soir 18h et demain matin 6h
       const start = ev?.startAt ? new Date(ev.startAt) : null;
@@ -515,9 +514,9 @@ export function Explorer({ onNavigate }: ExplorerProps) {
   // Recently ended events: strictly ended within the last 7 days
   const filteredRecentlyEnded = recentlyEndedEvents.filter(ev => {
     if (!ev) return false;
-    const end = (ev as any)?.endAt ? new Date((ev as any).endAt) : (ev.startAt ? new Date(ev.startAt) : null);
+    const end = eventEffectiveEnd(ev);
     if (!end) return false;
-    const isWithin7Days = end >= sevenDaysAgo && end < now;
+    const isWithin7Days = isEventEnded(ev, now) && end >= sevenDaysAgo;
     if (!isWithin7Days) return false;
 
     const searchLower = eventSearch.trim().toLowerCase();

@@ -12,6 +12,7 @@ import { useMap } from 'react-leaflet'
 
 import { dateLocale, currentLang } from '@/lib/locale'
 import i18n from '@/lib/i18n'
+import { isEventLive } from '@/lib/event-status'
 // Composant utilitaire pour récupérer l'instance de la carte
 function MapAccessor({ onMap }: { onMap: (map: L.Map) => void }) {
   const map = useMap()
@@ -86,10 +87,9 @@ function getEventSubLabel(ev: Event): string {
   if (!ev.startAt) return outsters(ev.currentAttendees)
 
   const start = new Date(ev.startAt)
-  const end = (ev as any).endAt ? new Date((ev as any).endAt) : null
 
-  // En cours
-  if (start <= now && (!end || end >= now)) {
+  // En cours (sans heure de fin : jusqu'à la fin de la journée)
+  if (isEventLive(ev, now)) {
     return `${i18n.t('explorerMap.ongoing')} • ${outsters(ev.currentAttendees)}`
   }
 

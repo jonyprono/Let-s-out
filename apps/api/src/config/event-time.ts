@@ -93,7 +93,45 @@ export function checkInWindow(startAt: Date, endAt: Date, now: Date = new Date()
   return 'OPEN'
 }
 
-/** En cours : commencé et pas encore terminé */
+/** Décalage (ms) du fuseau par rapport à UTC à un instant donné */
+function zoneOffsetMs(ms: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(ms))
+  const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0)
+  return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - Math.floor(ms / 1000) * 1000
+}
+
+/** Instant du minuit local (fuseau des événements) qui ouvre le jour calendaire AAAA-MM-JJ */
+export function eventDayStartFromKey(dayKey: string, timeZone: string = EVENT_TIMEZONE): Date {
+  const guess = Date.parse(`${dayKey}T00:00:00Z`)
+  try {
+    const first = guess - zoneOffsetMs(guess, timeZone)
+    return new Date(guess - zoneOffsetMs(first, timeZone))
+  } catch {
+    return new Date(guess)
+  }
+}
+
+/** Début (minuit local) du jour calendaire contenant `d` */
+export function eventDayStart(d: Date, timeZone: string = EVENT_TIMEZONE): Date {
+  return eventDayStartFromKey(eventDayKey(d, timeZone), timeZone)
+}
+
+/**
+ * Fin effective d'un événement (affichage « En cours » / « Terminé » et listes) :
+ *  - heure de fin explicite (fin > début) → cette heure ;
+ *  - sans heure de fin (fin ≤ début) → fin de la journée calendaire du début (minuit suivant,
+ *    fuseau des événements). Le statut COMPLETED (clôture par l'organisateur) prime.
+ * Même règle côté app : apps/web/src/lib/event-status.ts.
+ */
+export function effectiveEventEnd(startAt: Date, endAt: Date, timeZone: string = EVENT_TIMEZONE): Date {
+  if (endAt.getTime() > startAt.getTime()) return endAt
+  return eventDayStartFromKey(nextDayKey(eventDayKey(startAt, timeZone)), timeZone)
+}
+
+/** En cours : commencé et pas encore terminé (fin effective) */
 export function isEventLive(startAt: Date, endAt: Date, now: Date = new Date()): boolean {
-  return startAt.getTime() <= now.getTime() && now.getTime() < endAt.getTime()
+  return startAt.getTime() <= now.getTime() && now.getTime() < effectiveEventEnd(startAt, endAt).getTime()
 }
