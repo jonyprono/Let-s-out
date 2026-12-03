@@ -161,7 +161,7 @@ export default async function adminVerificationsRoutes(app: FastifyInstance) {
         userId: row.submittedById,
         type: 'SYSTEM',
         title: '✅ Page certifiée',
-        body: `Votre page « ${row.page.name} » est désormais certifiée. Le badge officiel s'affiche à côté de son nom.`,
+        body: `Ta page « ${row.page.name} » est désormais certifiée. Le badge officiel s'affiche à côté de son nom.`,
         data: { kind: 'PAGE_VERIFIED', pageId: row.pageId },
       })
       return reply.send({ success: true, status: 'VERIFIED', badge })

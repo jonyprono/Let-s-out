@@ -195,7 +195,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       userId,
       type: 'SYSTEM',
       title: '✅ Profil vérifié !',
-      body: 'Félicitations ! Votre identité a été validée par notre équipe. Le badge "Vérifié" est maintenant actif sur votre profil.',
+      body: 'Félicitations ! Ton identité a été validée par notre équipe. Le badge "Vérifié" est maintenant actif sur ton profil.',
       data: { kycStatus: 'verified', screen: 'user-profile' },
     })
 
@@ -225,7 +225,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       userId,
       type: 'SYSTEM',
       title: '❌ Échec de la vérification',
-      body: `Votre demande de vérification d'identité a été rejetée. Motif : ${body.reason}. Veuillez soumettre de nouveaux documents.`,
+      body: `Ta demande de vérification d'identité a été rejetée. Motif : ${body.reason}. Merci de soumettre de nouveaux documents.`,
       data: { kycStatus: 'rejected', reason: body.reason, screen: 'user-profile' },
     })
 

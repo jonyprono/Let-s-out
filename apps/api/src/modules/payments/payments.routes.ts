@@ -727,7 +727,7 @@ async function processConfirmedBooking(
       userId,
       type: 'PAYMENT_SUCCESS',
       title: '💳 Don enregistré !',
-      body: `Votre don de ${amount.toLocaleString()} F CFA pour "${event?.title || "l\'\'événement"}" a bien été reçu. Merci !`,
+      body: `Ton don de ${amount.toLocaleString()} F CFA pour "${event?.title || "l\'\'événement"}" a bien été reçu. Merci !`,
       data: { eventId, paymentId: directPayment.id, amount: String(amount), screen: 'event-details' },
     })
 
@@ -848,7 +848,7 @@ async function processConfirmedBooking(
               userId,
               type: 'NEW_BADGE' as any,
               title: 'Nouveau Badge Débloqué ! 🏅',
-              body: `Félicitations, vous avez obtenu le badge "Top Donateur" pour votre générosité !`,
+              body: `Félicitations, tu as obtenu le badge "Top Donateur" pour ta générosité !`,
               data: { badgeName }
             });
           }
@@ -875,7 +875,7 @@ async function processConfirmedBooking(
               userId: creatorId,
               type: 'NEW_BADGE' as any,
               title: 'Nouveau Badge Débloqué ! 🎉',
-              body: `Félicitations ! Votre cagnotte a atteint plus de 90% de son objectif. Vous obtenez le badge "Party Maker" !`,
+              body: `Félicitations ! Ta cagnotte a atteint plus de 90% de son objectif. Tu obtiens le badge "Party Maker" !`,
               data: { badgeName }
             });
           }
@@ -922,7 +922,7 @@ async function processConfirmedBooking(
     userId,
     type: 'PAYMENT_SUCCESS',
     title: '💳 Paiement réussi !',
-    body: `Votre contribution pour "${event?.title || "l'événement"}" a bien été enregistrée. Merci pour votre participation !`,
+    body: `Ta contribution pour "${event?.title || "l'événement"}" a bien été enregistrée. Merci pour ta participation !`,
     data: { bookingId: booking.id, eventId, amount: String(amount), screen: 'event-details' },
   })
 
@@ -944,8 +944,8 @@ async function processConfirmedBooking(
         title: '🎉 Nouveau Outster !',
         // Ne jamais révéler le nom si contribution anonyme
         body: isAnonymous
-          ? `Un nouvel Outster a payé et rejoint votre événement "${event.title}".`
-          : `${payerName} a payé et rejoint votre événement "${event.title}".`,
+          ? `Un nouvel Outster a payé et rejoint ton événement "${event.title}".`
+          : `${payerName} a payé et rejoint ton événement "${event.title}".`,
         data: { eventId, amount: String(amount), screen: 'event-details' },
       })
     } else {
@@ -1073,8 +1073,8 @@ async function processTicketOrder(
     await createAndSendNotification(app, {
       userId,
       type: 'PAYMENT_SUCCESS',
-      title: count > 1 ? `🎟️ Vos ${count} billets sont prêts !` : '🎟️ Votre billet est prêt !',
-      body: `${summary} — « ${event.title} ». Retrouvez-les dans « Mes billets ».`,
+      title: count > 1 ? `🎟️ Tes ${count} billets sont prêts !` : '🎟️ Ton billet est prêt !',
+      body: `${summary} — « ${event.title} ». Retrouve-les dans « Mes billets ».`,
       data: { eventId, bookingId: result.booking.id, screen: 'event-details' },
     })
     if (event.creatorId !== userId) {

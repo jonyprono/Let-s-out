@@ -115,7 +115,7 @@ async function bootstrap() {
         const { sendPushToUser } = await import('./services/push.service')
         await sendPushToUser(app.prisma as any, userId, {
           title: "🔔 Test Let's Out",
-          body: "Les notifications fonctionnent ! Cliquez pour ouvrir l'app.",
+          body: "Les notifications fonctionnent ! Clique pour ouvrir l'app.",
           data: { type: 'TEST' }
         })
         pushSent = true

@@ -371,7 +371,7 @@ export default async function chatRoutes(app: FastifyInstance) {
                   }
                   await sendPushToUser(app.prisma, recipientId, {
                     title: `📞 Appel ${mediaLabel} entrant`,
-                    body: `${callerName} vous appelle`,
+                    body: `${callerName} t'appelle`,
                     isCall: true,
                     data: {
                       type: 'INCOMING_CALL',

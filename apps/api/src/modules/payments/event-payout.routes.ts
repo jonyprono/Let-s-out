@@ -243,7 +243,7 @@ export default async function eventPayoutRoutes(app: FastifyInstance) {
               userId: voterId,
               type: 'SYSTEM',
               title: '⚠️ Action requise : Budget',
-              body: `L'organisateur de "${event?.title ?? ''}" tente de débloquer les fonds. Vous devez d'abord valider votre contribution ou la déléguer !`,
+              body: `L'organisateur de "${event?.title ?? ''}" tente de débloquer les fonds. Tu dois d'abord valider ta contribution ou la déléguer !`,
               data: { eventId, screen: 'pool-validation' },
             })))
           }
@@ -262,9 +262,9 @@ export default async function eventPayoutRoutes(app: FastifyInstance) {
         await createAndSendNotificationMany(app, approversToNotify.map((uid: string) => {
           const myShare = created.validatorShares.get(uid)
           let bodyText = `"${created.eventTitle}" — Déblocage de ${created.amount.toLocaleString('fr-FR')} F CFA demandé.`
-          if (myShare && myShare > 0) bodyText += ` Votre part à approuver est de ${myShare.toLocaleString('fr-FR')} F CFA.`
-          else bodyText += ` En tant que co-hôte, vous êtes informé de cette demande.`
-          bodyText += ` Motif : ${reason}. Appuyez pour approuver ou refuser.`
+          if (myShare && myShare > 0) bodyText += ` Ta part à approuver est de ${myShare.toLocaleString('fr-FR')} F CFA.`
+          else bodyText += ` En tant que co-hôte, tu es informé de cette demande.`
+          bodyText += ` Motif : ${reason}. Appuie pour approuver ou refuser.`
           return {
             userId: uid,
             type: 'POOL_UNLOCK_REQUEST',
@@ -376,7 +376,7 @@ export default async function eventPayoutRoutes(app: FastifyInstance) {
           userId: res.requestedBy,
           type: 'SYSTEM',
           title: '✅ Fonds débloqués',
-          body: `${res.released.toLocaleString('fr-FR')} F CFA de la cagnotte "${res.eventTitle}" ont été versés sur votre portefeuille (avant commission).`,
+          body: `${res.released.toLocaleString('fr-FR')} F CFA de la cagnotte "${res.eventTitle}" ont été versés sur ton portefeuille (avant commission).`,
           data: { eventId, payoutId, screen: 'wallet' },
         }).catch(() => {})
       }
@@ -398,8 +398,8 @@ export default async function eventPayoutRoutes(app: FastifyInstance) {
         type: 'SYSTEM',
         title: '⛔ Validation refusée',
         body: res.returned > 0
-          ? `Un validateur a refusé sa part (${res.returned.toLocaleString('fr-FR')} F CFA) de votre demande de retrait. Ce montant retourne dans le solde disponible.`
-          : `Un co-organisateur a émis un avis défavorable sur votre demande de retrait de ${res.amount} F CFA.`,
+          ? `Un validateur a refusé sa part (${res.returned.toLocaleString('fr-FR')} F CFA) de ta demande de retrait. Ce montant retourne dans le solde disponible.`
+          : `Un co-organisateur a émis un avis défavorable sur ta demande de retrait de ${res.amount} F CFA.`,
         data: { eventId, payoutId, screen: 'event-details' },
       }).catch(() => {})
       return reply.send({ message: 'Refus enregistré, la part correspondante est de nouveau disponible', status: res.status })
@@ -421,7 +421,7 @@ export default async function eventPayoutRoutes(app: FastifyInstance) {
           userId: res.delegate,
           type: 'POOL_UNLOCK_REQUEST',
           title: '💰 Validation requise',
-          body: 'Un participant vous a confié sa part pour une demande de déblocage en cours. Appuyez pour approuver ou refuser.',
+          body: 'Un participant t\'a confié sa part pour une demande de déblocage en cours. Appuie pour approuver ou refuser.',
           data: { eventId, payoutId, screen: 'payout-approval' },
         }).catch(() => {})
       }

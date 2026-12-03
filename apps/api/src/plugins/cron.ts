@@ -21,14 +21,14 @@ export default fp(async (fastify: FastifyInstance) => {
             userId: uid,
             type: 'SYSTEM',
             title: 'Reprise en main requise',
-            body: `Votre validateur n'a pas répondu à temps pour le déblocage de ${e.amount} F sur ${e.eventTitle} — choisissez qui doit valider votre part.`,
+            body: `Ton validateur n'a pas répondu à temps pour le déblocage de ${e.amount} F sur ${e.eventTitle} — choisis qui doit valider ta part.`,
             data: { eventId: e.eventId, payoutId: e.payoutId, action: 'FALLBACK_REQUIRED', screen: 'pool-validation' },
           }))
           notifications.push({
             userId: e.validatorId,
             type: 'SYSTEM',
             title: 'Délai de validation dépassé',
-            body: `Vous n'avez pas répondu à temps pour le déblocage de ${e.amount} F sur ${e.eventTitle}. Vos droits ont été révoqués pour cette demande.`,
+            body: `Tu n'as pas répondu à temps pour le déblocage de ${e.amount} F sur ${e.eventTitle}. Tes droits ont été révoqués pour cette demande.`,
             data: { eventId: e.eventId, payoutId: e.payoutId, screen: 'event-details' },
           })
           if (e.validatorId !== e.creatorId) {
@@ -87,7 +87,7 @@ export default fp(async (fastify: FastifyInstance) => {
             type: 'EVENT_REMINDER',
             title: '📅 J-3 !',
             // Texte traduit côté app (lib/notification-text.ts, data.kind) ; celui-ci sert au push natif
-            body: `J-3 avant ${ev.title} ! Préparez-vous.`,
+            body: `J-3 avant ${ev.title} ! Prépare-toi.`,
             data: { eventId: ev.id, eventTitle: ev.title, kind: 'REMINDER_J3', screen: 'event-details' },
           }))).catch(() => {})
         }
@@ -144,7 +144,7 @@ export default fp(async (fastify: FastifyInstance) => {
               type: 'EVENT_REMINDER',
               title: '📅 C\'est aujourd\'hui !',
               // Traduit côté app via data.kind (lib/notification-text.ts) ; ce texte sert au push natif
-              body: `${ev.title} a lieu aujourd'hui. Est-ce que votre outfit est prêt ? ✨`,
+              body: `${ev.title} a lieu aujourd'hui. Est-ce que ton outfit est prêt ? ✨`,
               data: { eventId: ev.id, eventTitle: ev.title, kind: 'REMINDER_TODAY', screen: 'event-details' },
             }))).catch(() => {})
           } else {
@@ -159,7 +159,7 @@ export default fp(async (fastify: FastifyInstance) => {
               type: 'EVENT_REMINDER',
               title: '⏰ Rappel d\'événement',
               // Rappel de la veille : « outfit » ; traduit côté app via data.kind
-              body: `Plus que ${hoursLeft}h avant ${ev.title} ! Est-ce que votre outfit est prêt ? ✨`,
+              body: `Plus que ${hoursLeft}h avant ${ev.title} ! Est-ce que ton outfit est prêt ? ✨`,
               data: { eventId: ev.id, eventTitle: ev.title, hours: String(hoursLeft), kind: 'REMINDER_J1', screen: 'event-details' },
             }))).catch(() => {})
           }
@@ -185,7 +185,7 @@ export default fp(async (fastify: FastifyInstance) => {
             userId: b.userId,
             type: 'EVENT_REMINDER',
             title: '⏳ Événement imminent',
-            body: `L'événement "${ev.title}" commence dans moins de ${hours2} heures ! Tenez-vous prêt.`,
+            body: `L'événement "${ev.title}" commence dans moins de ${hours2} heures ! Tiens-toi prêt.`,
             data: { eventId: ev.id, screen: 'event-details' }
           }))
           await createAndSendNotificationMany(fastify, notifications).catch(() => {})

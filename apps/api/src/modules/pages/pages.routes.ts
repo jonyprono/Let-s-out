@@ -623,7 +623,7 @@ export default async function pagesRoutes(app: FastifyInstance) {
       createAndSendNotification(app, {
         userId: repliedToUserId,
         type: 'COMMENT_REPLY',
-        title: `${author} a répondu à votre commentaire`,
+        title: `${author} a répondu à ton commentaire`,
         body: excerpt(parsed.text),
         data: { pageId: id, postId, commentId: created.id, screen: 'post' },
       }).catch(() => {})

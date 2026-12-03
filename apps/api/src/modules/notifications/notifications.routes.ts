@@ -113,7 +113,7 @@ export default async function notificationsRoutes(app: FastifyInstance) {
       const { sendPushToUser } = await import('../../services/push.service')
       await sendPushToUser(app.prisma as any, sub, {
         title: "Test Push 🔔",
-        body: "Si vous voyez ça, les notifications fonctionnent !",
+        body: "Si tu vois ça, les notifications fonctionnent !",
         data: { type: 'TEST' }
       })
     }
@@ -186,12 +186,12 @@ export async function notifyAccessTicketIssued(
 ) {
   const count = Math.max(1, args.ticketsCount ?? 1)
   const body = count > 1
-    ? `Ne publiez jamais vos QR codes. Chaque billet est personnel et à usage unique : remettez-le uniquement à la personne qui l'utilisera pour l'entrée à « ${args.eventTitle} ».`
-    : `Ne partagez jamais votre QR code. Il est strictement personnel et à usage unique pour l'entrée à « ${args.eventTitle} ».`
+    ? `Ne publie jamais tes QR codes. Chaque billet est personnel et à usage unique : remets-le uniquement à la personne qui l'utilisera pour l'entrée à « ${args.eventTitle} ».`
+    : `Ne partage jamais ton QR code. Il est strictement personnel et à usage unique pour l'entrée à « ${args.eventTitle} ».`
   await createAndSendNotification(app, {
     userId: args.userId,
     type: 'SYSTEM',
-    title: count > 1 ? '🎟️ Vos billets d\'accès sont disponibles' : '🎟️ Votre billet d\'accès est disponible',
+    title: count > 1 ? '🎟️ Tes billets d\'accès sont disponibles' : '🎟️ Ton billet d\'accès est disponible',
     body,
     data: {
       kind: 'TICKET_ISSUED',

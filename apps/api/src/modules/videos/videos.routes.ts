@@ -406,7 +406,7 @@ export async function videoRoutes(app: FastifyInstance) {
       createAndSendNotification(app, {
         userId: repliedTo.userId,
         type: 'COMMENT_REPLY',
-        title: `${author} a répondu à votre commentaire`,
+        title: `${author} a répondu à ton commentaire`,
         body: excerpt(parsed.text),
         data: { videoId, commentId: created.id, screen: 'video' },
       }).catch(() => {})

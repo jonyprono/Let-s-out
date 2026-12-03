@@ -839,7 +839,7 @@ export default async function usersRoutes(app: FastifyInstance) {
       userId: userId,
       type: 'FRIEND_REQUEST',
       title: '🙋 Nouvelle demande d\'ami',
-      body: `"${initiatorName}" vous a envoyé une demande d'ami.`,
+      body: `"${initiatorName}" t'a envoyé une demande d'ami.`,
       data: { friendshipId: friendship.id, initiatorId: sub, screen: 'user-profile' }
     })
 
@@ -869,7 +869,7 @@ export default async function usersRoutes(app: FastifyInstance) {
       userId: friendship.initiatorId,
       type: 'FRIEND_ACCEPTED',
       title: '✅ Demande d\'ami acceptée',
-      body: `"${receiverName}" a accepté votre demande d'ami.`,
+      body: `"${receiverName}" a accepté ta demande d'ami.`,
       data: { friendshipId: friendship.id, receiverId: sub, screen: 'user-profile' }
     })
 
@@ -1011,7 +1011,7 @@ export default async function usersRoutes(app: FastifyInstance) {
           userId: userId,
           type: 'NEW_FOLLOWER',
           title: '🔔 Nouvel abonné !',
-          body: `"${followerProfile.displayName || followerProfile.username}" a commencé à vous suivre. Découvrez son profil !`,
+          body: `"${followerProfile.displayName || followerProfile.username}" a commencé à te suivre. Découvre son profil !`,
           data: { followerId: sub, screen: 'user-profile' }
         });
       }

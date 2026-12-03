@@ -534,7 +534,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           senderId: userId,
           type: 'POLL',
           content: JSON.stringify({ 
-            text: "🗳️ L'organisateur a lancé le vote des validateurs. Choisissez votre validateur.",
+            text: "🗳️ L'organisateur a lancé le vote des validateurs. Choisis ton validateur.",
             candidates: candidatesData,
             deadline: voteDeadline
           }),
@@ -552,8 +552,8 @@ export default async function eventsRoutes(app: FastifyInstance) {
       await createAndSendNotificationMany(app, bookings.map(b => ({
         userId: b.userId,
         type: 'SYSTEM',
-        title: '🗳️ À vos votes !',
-        body: `Le vote pour désigner les validateurs de la cagnotte "${event.title}" est ouvert. Exprimez votre choix dès maintenant.`,
+        title: '🗳️ À toi de voter !',
+        body: `Le vote pour désigner les validateurs de la cagnotte "${event.title}" est ouvert. Exprime ton choix dès maintenant.`,
         data: { eventId: id, screen: 'pool-validation' }
       })))
     }
@@ -645,7 +645,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: valId,
           type: 'SYSTEM',
           title: '🛡️ Félicitations !',
-          body: `Vous avez été élu validateur pour la cagnotte "${event.title}". Vous aurez la responsabilité de protéger les fonds.`,
+          body: `Tu as été élu validateur pour la cagnotte "${event.title}". Tu auras la responsabilité de protéger les fonds.`,
           data: { eventId: id, screen: 'pool-validation' }
         })))
 
@@ -655,7 +655,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
             userId: valId,
             type: 'SYSTEM',
             title: '💰 Validation de déblocage',
-            body: `L'organisateur de "${event.title}" a demandé un retrait. En tant que validateur, veuillez examiner cette demande !`,
+            body: `L'organisateur de "${event.title}" a demandé un retrait. En tant que validateur, examine cette demande !`,
             data: { eventId: id, payoutId: payoutReq.id, amount: String(payoutReq.amount), screen: 'payout-approval' }
           })))
         }
@@ -725,7 +725,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
         userId: valId,
         type: 'SYSTEM',
         title: '🛡️ Félicitations !',
-        body: `Vous avez été élu validateur pour la cagnotte "${event.title}". Vous aurez la responsabilité de protéger les fonds.`,
+        body: `Tu as été élu validateur pour la cagnotte "${event.title}". Tu auras la responsabilité de protéger les fonds.`,
         data: { eventId: id, screen: 'pool-validation' }
       })))
 
@@ -735,7 +735,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: valId,
           type: 'SYSTEM',
           title: '💰 Validation de déblocage',
-          body: `L'organisateur de "${event.title}" a demandé un retrait. En tant que validateur, veuillez examiner cette demande !`,
+          body: `L'organisateur de "${event.title}" a demandé un retrait. En tant que validateur, examine cette demande !`,
           data: { eventId: id, payoutId: payoutReq.id, amount: String(payoutReq.amount), screen: 'payout-approval' }
         })))
       }
@@ -799,7 +799,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: uid,
           type: 'SYSTEM',
           title: 'ℹ️ Candidature retirée',
-          body: `Votre validateur n'est plus candidat pour "${event.title}". Vos délégations ont été réinitialisées.`,
+          body: `Ton validateur n'est plus candidat pour "${event.title}". Tes délégations ont été réinitialisées.`,
           data: { eventId: id, screen: 'pool-validation' }
         })))
       }
@@ -1091,7 +1091,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
             userId: uid,
             type: 'SYSTEM',
             title: '👑 Nouveau rôle !',
-            body: `Vous êtes désormais co-hôte de l'événement "${event.title}". Votre aide sera précieuse pour la gestion !`,
+            body: `Tu es désormais co-hôte de l'événement "${event.title}". Ton aide sera précieuse pour la gestion !`,
             data: { eventId: event.id, screen: 'event-details' },
           }))
         )
@@ -1133,7 +1133,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
               const notifications = users.map((u: { id: string }) => ({
                 userId: u.id,
                 type: 'SYSTEM',
-                title: '🎉 Nouvel événement près de chez vous !',
+                title: '🎉 Nouvel événement près de chez toi !',
                 body: notifBody,
                 data: { eventId: event.id, screen: 'event-details' },
               }))
@@ -1306,7 +1306,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
             userId,
             type: 'CO_HOST_INVITE',
             title: '👑 Nouveau rôle !',
-            body: `Vous êtes désormais co-hôte de l'événement "${event.title}". Votre aide sera précieuse pour la gestion !`,
+            body: `Tu es désormais co-hôte de l'événement "${event.title}". Ton aide sera précieuse pour la gestion !`,
             data: { eventId: id, screen: 'event-details' }
           })))
         } catch (e) {
@@ -1325,7 +1325,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: b.userId,
           type: 'EVENT_UPDATE',
           title: '✏️ Événement mis à jour',
-          body: `L'organisateur a apporté des modifications à l'événement "${event.title}". Consultez les nouveaux détails.`,
+          body: `L'organisateur a apporté des modifications à l'événement "${event.title}". Consulte les nouveaux détails.`,
           data: { eventId: id, screen: 'event-details' }
         })))
       }
@@ -1458,7 +1458,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: event.creatorId,
           type: 'JOIN_REQUEST',
           title: '🙋 Nouvelle demande',
-          body: `"${userName}" souhaite rejoindre votre événement "${event.title}". Acceptez ou refusez sa participation.`,
+          body: `"${userName}" souhaite rejoindre ton événement "${event.title}". Accepte ou refuse sa participation.`,
           data: { eventId: id, bookingId: booking.id, requesterId: sub, screen: 'event-details' }
         })
       } else {
@@ -1466,7 +1466,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: event.creatorId,
           type: 'JOIN_CONFIRMED',
           title: '🎉 Nouveau Outster !',
-          body: `${userName} a rejoint votre événement "${event.title}".`,
+          body: `${userName} a rejoint ton événement "${event.title}".`,
           data: { eventId: id, bookingId: booking.id, joinerId: sub, screen: 'event-details' }
         })
       }
@@ -1592,7 +1592,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: event.creatorId,
           type: 'PARTICIPANT_LEFT',
           title: '👋 Départ d\'un participant',
-          body: `${firstName} a quitté votre événement « ${event.title} ».`,
+          body: `${firstName} a quitté ton événement « ${event.title} ».`,
           data: { eventId: id, firstName, eventTitle: event.title, leaverId: sub, screen: 'event-details' },
         })
       } catch (e) { app.log.warn(`Failed to send participant-left notification: ${e}`) }
@@ -1784,7 +1784,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: booking.userId,
           type: 'JOIN_APPROVED',
           title: '✅ Demande approuvée !',
-          body: `Votre demande pour rejoindre "${event.title}" a été approuvée. Finalisez votre inscription en effectuant le paiement.`,
+          body: `Ta demande pour rejoindre "${event.title}" a été approuvée. Finalise ton inscription en effectuant le paiement.`,
           data: { eventId: id, eventTitle: event.title, screen: 'event-details', requiresPayment: 'true' }
         })
       } catch (e) { app.log.warn(`Failed to send approval notification: ${e}`) }
@@ -1823,7 +1823,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
           type: 'JOIN_APPROVED',
           title: '✅ Demande acceptée !',
           // Texte traduit côté app (lib/notification-text.ts) d'après data.eventTitle ; celui-ci sert au push natif
-          body: `Votre demande pour ${event.title} a été acceptée ! Votre billet est disponible.`,
+          body: `Ta demande pour ${event.title} a été acceptée ! Ton billet est disponible.`,
           data: { eventId: id, eventTitle: event.title, ticketReady: 'true', screen: 'event-details' }
         })
       } catch (e) { app.log.warn(`Failed to send approval notification: ${e}`) }
@@ -1882,7 +1882,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
         userId: booking.userId,
         type: 'JOIN_REJECTED',
         title: '❌ Demande refusée',
-        body: `Votre demande pour rejoindre "${event.title}" n'a pas été approuvée.`,
+        body: `Ta demande pour rejoindre "${event.title}" n'a pas été approuvée.`,
         data: { eventId: id, screen: 'event-details' }
       })
     } catch (e) { app.log.warn(`Failed to send rejection notification: ${e}`) }
@@ -2083,7 +2083,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
         userId: uid,
         type: 'EVENT_INVITE',
         title: '🎟️ Invitation reçue !',
-        body: `"${senderName}" vous a invité à participer à l'événement "${event.title}". Rejoignez-nous vite pour réserver votre place !`,
+        body: `"${senderName}" t'a invité à participer à l'événement "${event.title}". Rejoins-nous vite pour réserver ta place !`,
         data: { eventId: id, inviterId: sub, screen: 'event-details' },
       }))
     )
@@ -2144,7 +2144,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
               userId: creatorId,
               type: 'NEW_BADGE',
               title: 'Nouveau Badge Débloqué ! 🏅',
-              body: `Félicitations, vous avez obtenu le badge "${badgeName}" grâce à vos excellentes évaluations !`,
+              body: `Félicitations, tu as obtenu le badge "${badgeName}" grâce à tes excellentes évaluations !`,
               data: { badgeName }
             });
           }
@@ -2164,7 +2164,7 @@ export default async function eventsRoutes(app: FastifyInstance) {
         userId: creatorId,
         type: 'SYSTEM',
         title: 'Nouvel avis reçu 📝',
-        body: `Un participant a évalué votre événement "${event.title}".`,
+        body: `Un participant a évalué ton événement "${event.title}".`,
         data: { eventId: id, screen: 'event-details' }
       });
     }

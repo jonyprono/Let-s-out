@@ -574,7 +574,7 @@ export default async function radarRoutes(app: FastifyInstance) {
         userId: receiverId,
         type: 'RADAR_INVITE' as any,
         title: 'Nouvelle invitation OUT RADAR',
-        body: `${senderName} souhaite partager une sortie avec vous !`,
+        body: `${senderName} souhaite partager une sortie avec toi !`,
         data: { inviteId: invite.id, senderId },
       })
     } catch (e) {
@@ -724,7 +724,7 @@ export default async function radarRoutes(app: FastifyInstance) {
           userId: invite.senderId,
           type: 'RADAR_INVITE_ACCEPTED' as any,
           title: 'Invitation OUT RADAR acceptée !',
-          body: `${receiverName} a accepté votre invitation. Vous pouvez désormais discuter dans OUT RADAR.`,
+          body: `${receiverName} a accepté ton invitation. Tu peux désormais discuter dans OUT RADAR.`,
           data: { inviteId: invite.id, conversationId },
         })
       } catch (e) {
