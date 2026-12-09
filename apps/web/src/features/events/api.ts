@@ -235,9 +235,10 @@ export const eventsApi = {
   },
   
   // Pool Release
-  releasePool: async (eventId: string) => {
-    return apiClient.post(`/events/${eventId}/payout/request`)
-  },
+  // Build App Store iOS : aucun appel de déblocage des fonds dans le bundle (règle 2.5.19)
+  releasePool: import.meta.env.VITE_TARGET_PLATFORM === 'ios'
+    ? async (_eventId: string): Promise<never> => { throw new Error('PAYOUT_UNAVAILABLE_ON_IOS') }
+    : async (eventId: string) => apiClient.post(`/events/${eventId}/payout/request`),
   approvePayout: async (eventId: string) => {
     return apiClient.post(`/events/${eventId}/payout/approve`)
   },

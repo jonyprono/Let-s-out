@@ -26,6 +26,9 @@ jobs:
 
       - name: Build Web App
         run: pnpm --filter @letsout/web build
+        env:
+          # Build App Store : retire du bundle le retrait d'argent, l'admin et le diagnostic (règle 2.5.19)
+          VITE_TARGET_PLATFORM: ios
 
       - name: Sync Capacitor
         run: pnpm --filter @letsout/web exec cap sync ios

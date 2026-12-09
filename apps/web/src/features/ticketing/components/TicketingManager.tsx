@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { canWithdrawMoney } from '@/lib/platform-compliance'
+import { WebOnlyRevenueNotice } from '@/components/shared/WebOnlyRevenueNotice'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -219,7 +221,10 @@ export function TicketingManager({ event }: { event: { id: string; creatorId: st
         {s.payout.status === 'RELEASED' && s.payout.releasedAt && (
           <p className="text-[12px] text-gray-500 mt-1"><span>{t('ticketing.manage.payoutReleasedOn', { date: fmtDate(s.payout.releasedAt) })}</span></p>
         )}
-        {s.payout.status === 'RELEASED' && s.payoutInfo.canEdit && (
+        {s.payout.status === 'RELEASED' && s.payoutInfo.canEdit && !canWithdrawMoney() && (
+          <WebOnlyRevenueNotice className="mt-2" />
+        )}
+        {s.payout.status === 'RELEASED' && s.payoutInfo.canEdit && canWithdrawMoney() && (
           <button type="button" onClick={() => navigate('/wallet')} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#FF7A00]">
             <Wallet className="w-4 h-4" aria-hidden="true" />
             <span>{t('ticketing.manage.openWallet')}</span>

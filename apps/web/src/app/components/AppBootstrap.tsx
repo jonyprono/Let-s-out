@@ -18,6 +18,7 @@ import { LocalNotifications } from '@capacitor/local-notifications'
 import { chatApi } from '@/features/chat/api'
 import { apiClient } from '@/lib/api-client'
 import { DebugPanel } from '@/app/components/DebugPanel'
+import { IOS_STORE_BUILD, canUseInternalTools } from '@/lib/platform-compliance'
 import { setOneSignalClickHandler } from '@/lib/onesignal'
 import { isConversationOpen } from '@/lib/active-conversation'
 import { clearDeliveredNotifications } from '@/lib/notification-tray'
@@ -219,5 +220,6 @@ export function AppBootstrap() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []) // Only on mount
 
-  return <DebugPanel />
+  // Panneau de diagnostic : jamais dans l'app iOS (App Store 2.5.19)
+  return IOS_STORE_BUILD || !canUseInternalTools() ? null : <DebugPanel />
 }

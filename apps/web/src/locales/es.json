@@ -20,7 +20,8 @@
       "notifTitle": "Notificaciones",
       "notifDesc": "Personalizadas según tus preferencias",
       "notifActive": "Activas",
-      "notifInactive": "Inactivas"
+      "notifInactive": "Inactivas",
+      "walletDescIos": "Mis ingresos"
     },
     "sections": {
       "account": "Cuenta",
@@ -66,7 +67,8 @@
       "email": "Dirección de correo",
       "emailDesc": "Editar o añadir tu correo",
       "myPages": "Mis páginas",
-      "myPagesDesc": "Gestiona tus páginas, estadísticas y publicaciones"
+      "myPagesDesc": "Gestiona tus páginas, estadísticas y publicaciones",
+      "paymentsDescIos": "Información sobre el retiro de tus ingresos"
     },
     "buttons": {
       "logout": "Cerrar sesión",
@@ -3290,5 +3292,10 @@
       "rejected": "Rechazada"
     },
     "approveBlocked": "Aprobación rechazada: {{reason}}"
+  },
+  "webOnlyRevenue": {
+    "pageTitle": "Mis ingresos",
+    "title": "Retiro de tus ingresos",
+    "text": "El retiro de tus ingresos (botes comunes y venta de entradas) se realiza desde tu espacio web en letsout.app."
   }
 }

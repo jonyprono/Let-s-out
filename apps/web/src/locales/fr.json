@@ -64,7 +64,8 @@
       "notifTitle": "Notifications",
       "notifDesc": "Personnalisées selon vos choix",
       "notifActive": "Actives",
-      "notifInactive": "Inactives"
+      "notifInactive": "Inactives",
+      "walletDescIos": "Mes revenus"
     },
     "sections": {
       "account": "Compte",
@@ -110,7 +111,8 @@
       "phone": "Numéro de téléphone",
       "phoneDesc": "Modifier ou ajouter votre numéro",
       "email": "Adresse e-mail",
-      "emailDesc": "Modifier ou ajouter votre e-mail"
+      "emailDesc": "Modifier ou ajouter votre e-mail",
+      "paymentsDescIos": "Informations sur le retrait de tes revenus"
     },
     "buttons": {
       "logout": "Se déconnecter",
@@ -3290,5 +3292,10 @@
       "rejected": "Rejeté"
     },
     "approveBlocked": "Approbation refusée : {{reason}}"
+  },
+  "webOnlyRevenue": {
+    "pageTitle": "Mes revenus",
+    "title": "Retrait de tes revenus",
+    "text": "Le retrait de tes revenus (cagnottes et billetterie) s'effectue depuis ton espace web sur letsout.app."
   }
 }

@@ -6,6 +6,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { BackButton } from '@/components/ui/BackButton';
 import { Loader2, Film, EyeOff, Ticket, ScanLine, LogOut, CalendarPlus, CalendarClock, UserMinus } from 'lucide-react';
 import { LeaveEventSheet } from '@/features/events/components/LeaveEventSheet';
+import { canWithdrawMoney } from '@/lib/platform-compliance';
+import { WebOnlyRevenueNotice } from '@/components/shared/WebOnlyRevenueNotice';
 import { RemoveParticipantSheet } from '@/features/events/components/RemoveParticipantSheet';
 import { useTranslation } from 'react-i18next';
 import { eventCategoryLabel } from '@/lib/event-categories';
@@ -1315,7 +1317,10 @@ function TabCagnotteInline({ event, attendees, setCagnotteStep }: { event: any, 
               <span className="font-medium text-[12px] text-[#1B1818] dark:text-gray-200"><span>{t('manageEvent.startValidatorVote')}</span></span>
             </button>
 
-            {/* Débloquer les fonds */}
+            {/* Débloquer les fonds — iOS : information (retrait des revenus depuis le web) */}
+            {!canWithdrawMoney() ? (
+              <WebOnlyRevenueNotice />
+            ) : (
             <button
               onClick={() => navigate(`/events/${event.id}/payout-request`)}
               className="w-full h-[40px] bg-white dark:bg-[#1A1A1A] border border-[#E0E0E0] dark:border-gray-700 rounded-[8px] flex items-center justify-center gap-2 active:scale-95 transition-transform"
@@ -1327,6 +1332,7 @@ function TabCagnotteInline({ event, attendees, setCagnotteStep }: { event: any, 
               </svg>
               <span className="font-medium text-[12px] text-[#1B1818] dark:text-gray-200"><span>{t('eventDetails.releaseFunds')}</span></span>
             </button>
+            )}
 
             {/* Clôturer la cagnotte */}
             <button

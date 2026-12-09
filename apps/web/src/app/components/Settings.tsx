@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { useFeatureFlags, FLAG_KEYS } from '@/features/admin/useFeatureFlags';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { openDebugPanel } from '@/app/components/DebugPanel';
+import { IOS_STORE_BUILD, canUseInternalTools, isIosApp } from '@/lib/platform-compliance';
 import { PLAY_STORE_URL, APP_STORE_URL, rateTargets, openStoreUrl } from '@/lib/app-store-links';
 
 interface SettingsProps {
@@ -143,7 +144,8 @@ export function Settings({ onBack }: SettingsProps) {
     if (versionTapCount === 0) return
     if (versionTapCount >= 5) {
       setVersionTapCount(0);
-      if (!isEnabled(FLAG_KEYS.DEBUG_PANEL_DISABLED)) {
+      // Jamais sur iOS (App Store 2.5.19), quel que soit le feature flag
+      if (!IOS_STORE_BUILD && canUseInternalTools() && !isEnabled(FLAG_KEYS.DEBUG_PANEL_DISABLED)) {
         openDebugPanel();
       }
       return
@@ -300,7 +302,7 @@ export function Settings({ onBack }: SettingsProps) {
         </div>
 
         {/* ── Pro banner ───────────────────────────────────────────────────── */}
-        {isEnabled(FLAG_KEYS.SETTINGS_PRO_BANNER) && (
+        {!isIosApp() && isEnabled(FLAG_KEYS.SETTINGS_PRO_BANNER) && (
           <div
             className="rounded-2xl p-4 flex items-center gap-3 shadow-sm"
             style={{ background: 'linear-gradient(135deg, #FF9500 0%, #FF7A00 100%)' }}
@@ -359,7 +361,7 @@ export function Settings({ onBack }: SettingsProps) {
               <WalletIcon className="w-4 h-4 text-[#FF7A00]" />
             </div>
             <p className="text-[10px] font-bold text-gray-800 dark:text-white leading-tight">{t('settings.cards.walletTitle')}</p>
-            <p className="text-[9px] text-gray-400 leading-tight">{t('settings.cards.walletDesc')}</p>
+            <p className="text-[9px] text-gray-400 leading-tight">{t(isIosApp() ? 'settings.cards.walletDescIos' : 'settings.cards.walletDesc')}</p>
             <div className="mt-auto pt-2">
               <span className="text-[9px] font-semibold text-[#FF7A00] flex items-center gap-0.5">
                 {t('settings.cards.walletManage')} <ChevronRight className="w-2.5 h-2.5" />
@@ -473,7 +475,7 @@ export function Settings({ onBack }: SettingsProps) {
               iconBg="bg-orange-50 dark:bg-orange-500/10"
               iconColor="text-[#FF7A00]"
               title={t('settings.rows.payments')}
-              subtitle={t('settings.rows.paymentsDesc')}
+              subtitle={t(isIosApp() ? 'settings.rows.paymentsDescIos' : 'settings.rows.paymentsDesc')}
               onClick={() => navigate('/wallet')}
             />
             <SettingsRow
@@ -618,7 +620,7 @@ export function Settings({ onBack }: SettingsProps) {
         </div>
 
         {/* ── Admin (si applicable) ─────────────────────────────────────────── */}
-        {user?.role === 'ADMIN' && (
+        {!IOS_STORE_BUILD && canUseInternalTools() && user?.role === 'ADMIN' && (
           <div>
             <SectionLabel>{t('settings.sections.admin')}</SectionLabel>
             <div className="bg-white dark:bg-[#1A1A1A] rounded-2xl overflow-hidden shadow-sm">

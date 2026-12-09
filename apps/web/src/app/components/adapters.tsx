@@ -1,3 +1,4 @@
+import { WalletIosNotice } from '@/app/components/WalletIosNotice'
 import { lazy, Suspense, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useAuthStore } from '@/stores/auth.store'
@@ -54,7 +55,11 @@ const PaymentPageBase   = lazy(() => import('@/app/components/PaymentPage').then
 const FriendRequestsBase= lazy(() => import('@/app/components/FriendRequests').then(m => ({ default: m.FriendRequests })))
 const VerifyProfileBase = lazy(() => import('@/app/components/VerifyProfile').then(m => ({ default: m.VerifyProfile })))
 const PaymentReceiptBase= lazy(() => import('@/app/components/PaymentReceipt').then(m => ({ default: m.PaymentReceipt })))
-const WalletBase        = lazy(() => import('@/app/components/Wallet').then(m => ({ default: m.Wallet })))
+// Build App Store iOS (VITE_TARGET_PLATFORM=ios) : l'écran de retrait n'est pas inclus dans le bundle (règle 2.5.19).
+// La condition est écrite en ligne pour que Vite la remplace par une constante et supprime l'import.
+const WalletBase = import.meta.env.VITE_TARGET_PLATFORM === 'ios'
+  ? WalletIosNotice
+  : lazy(() => import('@/app/components/Wallet').then(m => ({ default: m.Wallet })))
 const FriendsListBase   = lazy(() => import('@/app/components/FriendsList').then(m => ({ default: m.FriendsList })))
 const JoinPrivateBase   = lazy(() => import('@/app/components/JoinPrivateEvent').then(m => ({ default: m.JoinPrivateEvent })))
 const EventSuccessBase  = lazy(() => import('@/app/components/EventSuccessScreen').then(m => ({ default: m.EventSuccessScreen })))

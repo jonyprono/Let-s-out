@@ -20,7 +20,8 @@
       "notifTitle": "Notifications",
       "notifDesc": "Tailored to your preferences",
       "notifActive": "Active",
-      "notifInactive": "Inactive"
+      "notifInactive": "Inactive",
+      "walletDescIos": "My earnings"
     },
     "sections": {
       "account": "Account",
@@ -66,7 +67,8 @@
       "email": "Email address",
       "emailDesc": "Edit or add your email address",
       "myPages": "My pages",
-      "myPagesDesc": "Manage your pages, stats and posts"
+      "myPagesDesc": "Manage your pages, stats and posts",
+      "paymentsDescIos": "How to withdraw your earnings"
     },
     "buttons": {
       "logout": "Log out",
@@ -3286,5 +3288,10 @@
       "rejected": "Rejected"
     },
     "approveBlocked": "Approval refused: {{reason}}"
+  },
+  "webOnlyRevenue": {
+    "pageTitle": "My earnings",
+    "title": "Withdrawing your earnings",
+    "text": "Withdrawals of your earnings (pots and ticket sales) are done from your web account at letsout.app."
   }
 }

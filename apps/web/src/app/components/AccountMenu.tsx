@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { usersApi } from '@/features/users/api';
 import { apiClient } from '@/lib/api-client';
 import { useFeatureFlags, FLAG_KEYS } from '@/features/admin/useFeatureFlags';
+import { isIosApp } from '@/lib/platform-compliance';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import { useTranslation } from 'react-i18next'
 
@@ -119,7 +120,7 @@ export function AccountMenu() {
     },
     {
       label: 'Portefeuille',
-      subtitle: t('accountMenu.gerezVosPaiementsEtTransactions'),
+      subtitle: t(isIosApp() ? 'settings.rows.paymentsDescIos' : 'accountMenu.gerezVosPaiementsEtTransactions'),
       icon: Wallet01Icon,
       path: '/wallet',
       badge: null,
@@ -223,7 +224,7 @@ export function AccountMenu() {
         </div>
 
         {/* ── PRO Banner (masquable via feature flag) ── */}
-        {isEnabled(FLAG_KEYS.PROFILE_PRO_BANNER) && (
+        {!isIosApp() && isEnabled(FLAG_KEYS.PROFILE_PRO_BANNER) && (
           <div className="bg-[#FF7A00] rounded-2xl px-4 py-3 flex items-center justify-between active:scale-[0.98] transition-transform cursor-pointer">
             <div className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2">

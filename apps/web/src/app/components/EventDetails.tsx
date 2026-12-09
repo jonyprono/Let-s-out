@@ -22,6 +22,7 @@ import {
   Flag,
 } from 'lucide-react'
 import { ReportModal } from '@/components/shared/ReportModal'
+import { canWithdrawMoney } from '@/lib/platform-compliance'
 import { MapContainer, TileLayer, Marker } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import L from 'leaflet'
@@ -1300,7 +1301,7 @@ export function EventDetails({ onBack }: EventDetailsProps) {
           isCoHost={!!user && !!event?.coHostIds?.includes(user.id)}
           currentUserId={user?.id}
           onClose={() => setShowPoolManagementModal(false)}
-          onReleaseFunds={isCreator ? () => { setShowPoolManagementModal(false); setShowReleaseModal(true) } : undefined}
+          onReleaseFunds={isCreator && canWithdrawMoney() ? () => { setShowPoolManagementModal(false); setShowReleaseModal(true) } : undefined}
           onApproveFunds={() => approvePayoutMutation.mutate()}
           isApproving={approvePayoutMutation.isPending}
         />

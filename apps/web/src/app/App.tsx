@@ -66,6 +66,8 @@ import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { SmartAppBanner } from '@/components/shared/SmartAppBanner'
 import { initializePushNotifications } from '@/lib/push-notifications'
 import { lazyRoute } from '@/app/components/lazy-route'
+import { IOS_STORE_BUILD, canUseInternalTools, canWithdrawMoney } from '@/lib/platform-compliance'
+import { WalletIosNotice } from '@/app/components/WalletIosNotice'
 
 // ── Écrans chargés à la demande (hors bundle de démarrage) ──────────────────
 // Liens partagés (/s/…) : modales vidéo et publications de pages, inutiles au démarrage
@@ -79,7 +81,7 @@ const MyTicketsPage = lazyRoute(() => import('@/features/ticketing/components/My
 const EventValidatorsVote = lazyRoute(() => import('@/app/pages/EventValidatorsVote').then(m => m.EventValidatorsVote))
 const TicketScanner = lazyRoute(() => import('@/features/events/components/TicketScanner').then(m => m.TicketScanner))
 const EventPoolValidation = lazyRoute(() => import('./components/EventPoolValidation').then(m => m.EventPoolValidation))
-const PayoutRequestScreen = lazyRoute(() => import('./components/PayoutRequestScreen').then(m => m.PayoutRequestScreen))
+const PayoutRequestScreen = /* @__PURE__ */ lazyRoute(() => import('./components/PayoutRequestScreen').then(m => m.PayoutRequestScreen))
 const PayoutApprovalScreen = lazyRoute(() => import('./components/PayoutApprovalScreen').then(m => m.PayoutApprovalScreen))
 const EventCommentsPage = lazyRoute(() => import('@/app/pages/EventCommentsPage').then(m => m.EventCommentsPage))
 const VideosPage = lazyRoute(() => import('@/app/pages/VideosPage').then(m => m.VideosPage))
@@ -90,25 +92,25 @@ const ManagePage = lazyRoute(() => import('@/features/pages/components/ManagePag
 const PagesHub = lazyRoute(() => import('@/features/pages/components/PagesHub').then(m => m.PagesHub))
 const MyPagesHub = lazyRoute(() => import('@/features/pages/components/MyPagesHub').then(m => m.MyPagesHub))
 // Administration
-const AdminLayout = lazyRoute(() => import('@/app/layouts/AdminLayout').then(m => m.AdminLayout))
-const AdminLoginPage = lazyRoute(() => import('@/app/components/admin/AdminLoginPage').then(m => m.AdminLoginPage))
-const AdminResetPasswordPage = lazyRoute(() => import('@/app/components/admin/AdminResetPasswordPage').then(m => m.AdminResetPasswordPage))
-const AdminDashboardPage = lazyRoute(() => import('@/app/components/admin/AdminDashboardPage').then(m => m.AdminDashboardPage))
-const AdminKycListPage = lazyRoute(() => import('@/app/components/admin/AdminKycListPage').then(m => m.AdminKycListPage))
-const AdminKycDetailPage = lazyRoute(() => import('@/app/components/admin/AdminKycDetailPage').then(m => m.AdminKycDetailPage))
-const AdminAdminsPage = lazyRoute(() => import('@/app/components/admin/AdminAdminsPage').then(m => m.AdminAdminsPage))
-const AdminSupportChats = lazyRoute(() => import('./components/admin/AdminSupportChats').then(m => m.AdminSupportChats))
-const AdminBotPrompts = lazyRoute(() => import('./components/admin/AdminBotPrompts').then(m => m.AdminBotPrompts))
-const AdminAuditLogsPage = lazyRoute(() => import('./components/admin/AdminAuditLogsPage').then(m => m.AdminAuditLogsPage))
-const AdminPayoutsPage = lazyRoute(() => import('./components/admin/AdminPayoutsPage').then(m => m.AdminPayoutsPage))
-const AdminFeatureFlagsPage = lazyRoute(() => import('./components/admin/AdminFeatureFlagsPage').then(m => m.default))
-const AdminBadgesPage = lazyRoute(() => import('./components/admin/AdminBadgesPage').then(m => m.AdminBadgesPage))
-const AdminCharitiesPage = lazyRoute(() => import('./components/admin/AdminCharitiesPage').then(m => m.AdminCharitiesPage))
-const AdminPageVerificationsPage = lazyRoute(() => import('./components/admin/AdminPageVerificationsPage').then(m => m.AdminPageVerificationsPage))
+const AdminLayout = /* @__PURE__ */ lazyRoute(() => import('@/app/layouts/AdminLayout').then(m => m.AdminLayout))
+const AdminLoginPage = /* @__PURE__ */ lazyRoute(() => import('@/app/components/admin/AdminLoginPage').then(m => m.AdminLoginPage))
+const AdminResetPasswordPage = /* @__PURE__ */ lazyRoute(() => import('@/app/components/admin/AdminResetPasswordPage').then(m => m.AdminResetPasswordPage))
+const AdminDashboardPage = /* @__PURE__ */ lazyRoute(() => import('@/app/components/admin/AdminDashboardPage').then(m => m.AdminDashboardPage))
+const AdminKycListPage = /* @__PURE__ */ lazyRoute(() => import('@/app/components/admin/AdminKycListPage').then(m => m.AdminKycListPage))
+const AdminKycDetailPage = /* @__PURE__ */ lazyRoute(() => import('@/app/components/admin/AdminKycDetailPage').then(m => m.AdminKycDetailPage))
+const AdminAdminsPage = /* @__PURE__ */ lazyRoute(() => import('@/app/components/admin/AdminAdminsPage').then(m => m.AdminAdminsPage))
+const AdminSupportChats = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminSupportChats').then(m => m.AdminSupportChats))
+const AdminBotPrompts = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminBotPrompts').then(m => m.AdminBotPrompts))
+const AdminAuditLogsPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminAuditLogsPage').then(m => m.AdminAuditLogsPage))
+const AdminPayoutsPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminPayoutsPage').then(m => m.AdminPayoutsPage))
+const AdminFeatureFlagsPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminFeatureFlagsPage').then(m => m.default))
+const AdminBadgesPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminBadgesPage').then(m => m.AdminBadgesPage))
+const AdminCharitiesPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminCharitiesPage').then(m => m.AdminCharitiesPage))
+const AdminPageVerificationsPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminPageVerificationsPage').then(m => m.AdminPageVerificationsPage))
 const CharityApplyPage = lazyRoute(() => import('@/features/charities/components/CharityApplyPage').then(m => m.CharityApplyPage))
-const AdminSettingsPage = lazyRoute(() => import('./components/admin/AdminSettingsPage').then(m => m.default))
-const AdminUsersPage = lazyRoute(() => import('./components/admin/AdminUsersPage').then(m => m.default))
-const AdminEventsPage = lazyRoute(() => import('./components/admin/AdminEventsPage').then(m => m.default))
+const AdminSettingsPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminSettingsPage').then(m => m.default))
+const AdminUsersPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminUsersPage').then(m => m.default))
+const AdminEventsPage = /* @__PURE__ */ lazyRoute(() => import('./components/admin/AdminEventsPage').then(m => m.default))
 
 // All screens via adapter bridge (prop-based → React Router)
 import {
@@ -399,7 +401,8 @@ export default function App() {
           {/* Legal routes */}
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/terms" element={<TermsOfService />} />
-          {/* Administration KYC */}
+          {/* Administration — jamais dans l'app iOS (App Store 2.5.19) : les admins passent par le web */}
+          {!IOS_STORE_BUILD && canUseInternalTools() && (<>
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/admin/reset-password" element={<AdminResetPasswordPage />} />
           <Route
@@ -426,6 +429,7 @@ export default function App() {
             <Route path="charities" element={<AdminCharitiesPage />} />
             <Route path="page-verifications" element={<AdminPageVerificationsPage />} />
           </Route>
+          </>)}
 
           {/* Protected app */}
           <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
@@ -437,7 +441,10 @@ export default function App() {
             <Route path="/events/create" element={<CreateEvent />} />
             <Route path="/events/:id" element={<EventDetails />} />
             <Route path="/events/:id/manage" element={<ManageEvent />} />
-            <Route path="/events/:id/payout-request" element={<PayoutRequestScreen />} />
+            {/* Déblocage des fonds : absent de l'app iOS (retrait des revenus depuis le web) */}
+            {!IOS_STORE_BUILD && canWithdrawMoney() && (
+              <Route path="/events/:id/payout-request" element={<PayoutRequestScreen />} />
+            )}
             <Route path="/events/:id/payout-approval/:payoutId" element={<PayoutApprovalScreen />} />
             <Route path="/events/:id/validators-vote" element={<EventValidatorsVote />} />
             <Route path="/events/:id/pool-validation" element={<EventPoolValidation />} />
@@ -470,7 +477,8 @@ export default function App() {
             <Route path="/profile/:userId/events-joined" element={<JoinedEventsList />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/radar" element={<OutRadar />} />
-            <Route path="/wallet" element={<Wallet />} />
+            {/* iOS : portefeuille sans aucune opération (information seulement) */}
+            <Route path="/wallet" element={IOS_STORE_BUILD ? <WalletIosNotice /> : (canWithdrawMoney() ? <Wallet /> : <WalletIosNotice />)} />
             <Route path="/support" element={<HelpSupport />} />
             <Route path="/pages" element={<PagesHub />} />
             <Route path="/pages/create" element={<CreatePage />} />

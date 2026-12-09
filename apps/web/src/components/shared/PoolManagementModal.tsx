@@ -9,6 +9,8 @@ import {
 } from '@/lib/pool-contribution'
 
 import { intlLocale } from '@/lib/locale'
+import { canWithdrawMoney } from '@/lib/platform-compliance'
+import { WebOnlyRevenueNotice } from '@/components/shared/WebOnlyRevenueNotice'
 interface PoolManagementModalProps {
   event: Event
   isCreator?: boolean
@@ -130,6 +132,9 @@ export function PoolManagementModal({
               <span>{t('pool.requestRelease')}</span>
             </button>
           )}
+
+          {/* iOS : pas de déblocage des fonds dans l'app — information seulement */}
+          {isCreator && !canWithdrawMoney() && !event.poolReleased && <WebOnlyRevenueNotice />}
 
           {isCreator && event.payoutRequest?.status === 'PENDING' && (
             <button
