@@ -4,8 +4,9 @@ import { isEventEnded as isEventEndedAt, isEventLive } from '@/lib/event-status'
 import { useAuthStore } from '@/stores/auth.store';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { BackButton } from '@/components/ui/BackButton';
-import { Loader2, Film, EyeOff, Ticket, ScanLine, LogOut, CalendarPlus, CalendarClock } from 'lucide-react';
-import { ConfirmSheet } from '@/components/shared/ConfirmSheet';
+import { Loader2, Film, EyeOff, Ticket, ScanLine, LogOut, CalendarPlus, CalendarClock, UserMinus } from 'lucide-react';
+import { LeaveEventSheet } from '@/features/events/components/LeaveEventSheet';
+import { RemoveParticipantSheet } from '@/features/events/components/RemoveParticipantSheet';
 import { useTranslation } from 'react-i18next';
 import { eventCategoryLabel } from '@/lib/event-categories';
 import { canDesignatePoolCandidates } from '@/lib/pool-contribution';
@@ -25,7 +26,7 @@ import { ValidatorVoteForm } from './ValidatorVoteForm';
 import { UploadVideoModal } from '@/features/videos/components/UploadVideoModal';
 import { InviteFriendsModal } from '@/features/events/components/InviteFriendsModal';
 import { ShareViaChatModal } from '@/features/events/components/ShareViaChatModal';
-import { eventsApi } from '@/features/events/api';
+import { eventsApi, type AttendeeEntry } from '@/features/events/api';
 import { Carousel, CarouselContent, CarouselItem } from '@/app/components/ui/carousel';
 import { TicketingManager } from '@/features/ticketing/components/TicketingManager';
 import { hasAccessTicket } from '@/features/ticketing/api';
@@ -124,17 +125,23 @@ export function ManageEvent() {
   // « Mon billet » : toute participation confirmée donne un billet d'accès (gratuit ou payant)
   const isTicketHolder = hasAccessTicket(myBookingData);
 
-  // « Quitter l'événement » : participant confirmé, non organisateur, événement non terminé, et
-  // participation SANS paiement (sinon le serveur refuse : passer par la demande de remboursement).
+  // « Quitter l'événement » : participant confirmé, non organisateur, événement non terminé.
+  // Participation payée : pas de départ direct, une demande de remboursement est envoyée à l'organisateur.
   const qcLeave = useQueryClient();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const leaveIsPaid = (myBookingData?.totalPaid ?? 0) > 0 || (myBookingData?.ticketsCount ?? 0) > 0;
   const canLeave = isTicketHolder && !isEventOrganizer && !!event &&
-    !(event.endAt && new Date(event.endAt) < new Date()) &&
-    (myBookingData?.totalPaid ?? 0) <= 0 && (myBookingData?.ticketsCount ?? 0) === 0;
+    !(event.endAt && new Date(event.endAt) < new Date());
   const leaveMutation = useMutation({
-    mutationFn: () => eventsApi.leave(id!),
-    onSuccess: () => {
+    mutationFn: (args: { reason?: string; requestRefund: boolean }) => eventsApi.leave(id!, args),
+    onSuccess: (res) => {
       setShowLeaveConfirm(false);
+      if (res.data?.refundRequested) {
+        // Place conservée tant que la demande n'est pas traitée
+        qcLeave.invalidateQueries({ queryKey: ['events', id, 'my-booking'] });
+        toast.success(t('manageEvent.leave.refundRequested'));
+        return;
+      }
       qcLeave.invalidateQueries({ queryKey: ['events', id] });
       qcLeave.invalidateQueries({ queryKey: ['events', id, 'my-booking'] });
       qcLeave.invalidateQueries({ queryKey: ['events', id, 'attendees'] });
@@ -145,7 +152,12 @@ export function ManageEvent() {
     },
     onError: (err: any) => {
       setShowLeaveConfirm(false);
-      toast.error(err?.response?.data?.code === 'PAID_PARTICIPATION' ? t('manageEvent.leave.paidError') : t('manageEvent.leave.error'));
+      const code = err?.response?.data?.code;
+      toast.error(
+        code === 'PAID_PARTICIPATION' ? t('manageEvent.leave.paidError')
+          : code === 'REFUND_ALREADY_REQUESTED' ? t('manageEvent.leave.refundAlreadyRequested')
+          : t('manageEvent.leave.error'),
+      );
     },
   });
 
@@ -263,15 +275,12 @@ export function ManageEvent() {
         onClose={() => setShowTicket(false)}
       />
 
-      <ConfirmSheet
+      <LeaveEventSheet
         open={showLeaveConfirm}
-        title={t('manageEvent.leave.confirmTitle')}
-        description={t('manageEvent.leave.confirmText')}
-        confirmText={t('manageEvent.leave.confirm')}
-        cancelText={t('manageEvent.leave.cancel')}
+        paid={leaveIsPaid}
         isPending={leaveMutation.isPending}
         onClose={() => setShowLeaveConfirm(false)}
-        onConfirm={() => leaveMutation.mutate()}
+        onConfirm={(args) => leaveMutation.mutate(args)}
       />
 
       {/* Tabs */}
@@ -586,8 +595,26 @@ function TabParticipants({ event, attendees, pendingRequests, isCreator }: { eve
   const [showInviteFriends, setShowInviteFriends] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showShareViaChat, setShowShareViaChat] = useState(false);
+  // Récapitulatif d'entrée (badge « ✓ Entré à … ») — organisateur / co-organisateurs uniquement
+  const [entryFor, setEntryFor] = useState<{ userId: string; name: string } | null>(null);
+  // Retrait d'un Outster (organisateur / co-organisateurs)
+  const { user: me } = useAuthStore();
+  const [removeTarget, setRemoveTarget] = useState<{ userId: string; name: string; paid: boolean; amount: number } | null>(null);
 
   const qc = useQueryClient();
+
+  const removeMut = useMutation({
+    mutationFn: ({ userId, reason }: { userId: string; reason: string }) => eventsApi.removeAttendee(event.id, userId, reason || undefined),
+    onSuccess: (res) => {
+      setRemoveTarget(null);
+      qc.invalidateQueries({ queryKey: ['events', event.id] });
+      toast.success(t(res.refundRequestId ? 'manageEvent.remove.successRefund' : 'manageEvent.remove.success'));
+    },
+    onError: (err: any) => {
+      const code = err?.response?.data?.code;
+      toast.error(code === 'REMOVAL_REASON_REQUIRED' ? t('manageEvent.remove.reasonMin', { count: 10 }) : (err?.response?.data?.error || t('manageEvent.remove.error')));
+    },
+  });
 
   const toggleCandidateMut = useMutation({
     mutationFn: async ({ action, candidateId }: { action: 'ADD' | 'REMOVE', candidateId: string }) => {
@@ -604,7 +631,7 @@ function TabParticipants({ event, attendees, pendingRequests, isCreator }: { eve
   // Add the organizer at the top of the list if not already present
   const rawParticipants = attendees.map(b => b.user || b);
   // Contrôle d'entrée (organisateurs) : heure de la 1re validation du billet, par participant
-  const entryByUserId = new Map<string, { checkedInAt?: string | null; ticketsCount?: number; ticketsCheckedIn?: number }>(
+  const entryByUserId = new Map<string, { checkedInAt?: string | null; ticketsCount?: number; ticketsCheckedIn?: number; totalPaid?: number }>(
     attendees.filter((b: any) => b?.user?.id).map((b: any) => [b.user.id, b])
   );
   const creatorAlreadyInList = rawParticipants.some((p: any) => p.id === event.creatorId);
@@ -761,15 +788,46 @@ function TabParticipants({ event, attendees, pendingRequests, isCreator }: { eve
                     if (!entry?.checkedInAt) return null;
                     const multi = (entry.ticketsCount ?? 0) > 1;
                     return (
-                      <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-green-600 dark:text-green-400">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          // Le badge ouvre le récapitulatif d'entrée ; le nom / l'avatar ouvrent toujours le profil
+                          e.stopPropagation();
+                          setEntryFor({ userId: user.id, name: user.profile?.displayName || user.profile?.username || t('manageEvent.requestUserFallback') });
+                        }}
+                        className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-500/10 rounded-full px-2 py-0.5 active:opacity-70"
+                      >
                         <span aria-hidden="true">✓</span>
                         <span>{t('manageEvent.checkedInAt', { time: format(new Date(entry.checkedInAt), currentLang() === 'fr' ? "HH'h'mm" : 'p', { locale: dateLocale() }) })}</span>
                         {multi && <span>{t('manageEvent.ticketsCheckedIn', { done: entry.ticketsCheckedIn ?? 0, total: entry.ticketsCount })}</span>}
-                      </span>
+                      </button>
                     );
                   })()}
                 </div>
                 
+                {isCreator && !(user as any)._isOrganizer && user.id !== event.creatorId && user.id !== me?.id &&
+                  (!(event.coHostIds || []).includes(user.id) || me?.id === event.creatorId) && (
+                  <button
+                    type="button"
+                    aria-label={t('manageEvent.remove.button')}
+                    title={t('manageEvent.remove.button')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const booking = entryByUserId.get(user.id);
+                      const amount = booking?.totalPaid ?? 0;
+                      setRemoveTarget({
+                        userId: user.id,
+                        name: user.profile?.displayName || user.profile?.username || t('manageEvent.requestUserFallback'),
+                        paid: amount > 0 || (booking?.ticketsCount ?? 0) > 0,
+                        amount,
+                      });
+                    }}
+                    className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 active:scale-95 transition-colors"
+                  >
+                    <UserMinus className="w-4 h-4" />
+                  </button>
+                )}
+
                 {showCandidateToggle && (
                   <button
                     onClick={(e) => {
@@ -815,6 +873,23 @@ function TabParticipants({ event, attendees, pendingRequests, isCreator }: { eve
             <span>{t('manageEvent.inviteOutsters')}</span>
           </button>
         </div>
+      )}
+
+      {isCreator && (
+        <RemoveParticipantSheet
+          target={removeTarget}
+          isPending={removeMut.isPending}
+          onClose={() => setRemoveTarget(null)}
+          onConfirm={(reason) => { if (removeTarget) removeMut.mutate({ userId: removeTarget.userId, reason }); }}
+        />
+      )}
+
+      {isCreator && (
+        <EntrySummarySheet
+          eventId={event.id}
+          target={entryFor}
+          onClose={() => setEntryFor(null)}
+        />
       )}
 
       {/* Invite Options BottomSheet */}
@@ -922,6 +997,70 @@ function TabParticipants({ event, attendees, pendingRequests, isCreator }: { eve
 // ----------------------------------------------------------------------
 // TAB: CAGNOTTE INLINE
 // ----------------------------------------------------------------------
+/** Récapitulatif d'entrée d'un participant : heure exacte, billet / moyen utilisé, qui a validé */
+function EntrySummarySheet({ eventId, target, onClose }: { eventId: string; target: { userId: string; name: string } | null; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['events', eventId, 'attendee-entry', target?.userId],
+    queryFn: () => eventsApi.getAttendeeEntry(eventId, target!.userId),
+    enabled: !!target,
+    staleTime: 30_000,
+  });
+  const fmtFull = (iso: string) =>
+    new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(iso));
+  const methodLabel = (m: AttendeeEntry['method']) =>
+    m === 'QR' ? t('manageEvent.entry.methodQr') : m === 'CODE' ? t('manageEvent.entry.methodCode') : t('manageEvent.entry.methodUnknown');
+  const validatorLabel = (v: AttendeeEntry['validatedBy']) => {
+    if (!v) return t('manageEvent.entry.unknown');
+    const name = v.name || t('manageEvent.entry.unknown');
+    if (v.role === 'ORGANIZER') return t('manageEvent.entry.byOrganizer', { name });
+    if (v.role === 'CO_HOST') return t('manageEvent.entry.byCoHost', { name });
+    return name;
+  };
+
+  return (
+    <BottomSheet open={!!target} onClose={onClose} title={t('manageEvent.entry.title', { name: target?.name ?? '' })}>
+      {isLoading ? (
+        <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-[#FF7A00]" /></div>
+      ) : isError || !data ? (
+        <p className="text-[13px] text-gray-500 text-center py-6"><span>{t('manageEvent.entry.loadError')}</span></p>
+      ) : (
+        <div className="flex flex-col gap-3 pb-4">
+          {data.entries.map((entry, i) => (
+            <div key={i} className="rounded-2xl border border-gray-100 dark:border-gray-800 p-4 flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Ticket className="w-4 h-4 text-[#FF7A00]" />
+                <span className="text-[14px] font-semibold text-gray-900 dark:text-white">
+                  {entry.ticketLabel || t('manageEvent.entry.standardTicket')}
+                </span>
+              </div>
+              {entry.checkedInAt ? (
+                <>
+                  <EntryRow label={t('manageEvent.entry.time')} value={fmtFull(entry.checkedInAt)} />
+                  <EntryRow label={t('manageEvent.entry.method')} value={methodLabel(entry.method)} />
+                  <EntryRow label={t('manageEvent.entry.validatedBy')} value={validatorLabel(entry.validatedBy)} />
+                </>
+              ) : (
+                <span className="text-[13px] text-gray-500"><span>{t('manageEvent.entry.notYet')}</span></span>
+              )}
+            </div>
+          ))}
+          <p className="text-[11px] text-gray-400 text-center"><span>{t('manageEvent.entry.privacy')}</span></p>
+        </div>
+      )}
+    </BottomSheet>
+  );
+}
+
+function EntryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="text-[12px] text-gray-500 shrink-0">{label}</span>
+      <span className="text-[13px] font-medium text-gray-900 dark:text-white text-right">{value}</span>
+    </div>
+  );
+}
+
 function TabCagnotteInline({ event, attendees, setCagnotteStep }: { event: any, attendees: any[], setCagnotteStep: (s: any) => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();

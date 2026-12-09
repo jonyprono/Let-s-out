@@ -123,6 +123,21 @@ export interface MyTicket {
   price?: number
 }
 
+/** Une entrée validée (ou non) : un billet individuel, ou le billet unique de la réservation */
+export interface AttendeeEntry {
+  /** Catégorie du billet (billetterie) — null pour le billet unique d'une participation */
+  ticketLabel: string | null
+  price: number | null
+  checkedInAt: string | null
+  /** QR scanné ou code court saisi ; null pour les entrées validées avant l'enregistrement du moyen */
+  method: 'QR' | 'CODE' | null
+  validatedBy: { name: string | null; role: 'ORGANIZER' | 'CO_HOST' | null } | null
+}
+
+export interface AttendeeEntrySummary {
+  entries: AttendeeEntry[]
+}
+
 export interface CheckInSuccess {
   result: 'VALID'
   checkedInAt: string
@@ -163,8 +178,13 @@ export const eventsApi = {
   join: (id: string) =>
     apiClient.post(`/events/${id}/join`),
 
-  leave: (id: string) =>
-    apiClient.delete(`/events/${id}/join`),
+  /** Quitter : raison facultative ; participation payée → requestRefund (202 = demande envoyée) */
+  leave: (id: string, body?: { reason?: string; requestRefund?: boolean }) =>
+    apiClient.delete<{ message?: string; refundRequested?: boolean }>(`/events/${id}/join`, body ? { data: body } : undefined),
+
+  /** Retrait d'un participant (organisateur / co-organisateurs). Payant : motif obligatoire + remboursement ouvert */
+  removeAttendee: (id: string, userId: string, reason?: string) =>
+    apiClient.post<{ removed: boolean; refundRequestId: string | null }>(`/events/${id}/attendees/${userId}/remove`, reason ? { reason } : {}).then((r) => r.data),
 
   getAttendees: (id: string, params?: { limit?: number; offset?: number }) =>
     apiClient.get(`/events/${id}/attendees`, { params }),
@@ -179,6 +199,10 @@ export const eventsApi = {
   /** Validation à l'entrée (créateur / co-organisateurs). 200 = valide ; 409 = déjà validé / non confirmé */
   checkInTicket: (id: string, qr: string) =>
     apiClient.post<CheckInSuccess>(`/events/${id}/tickets/check-in`, { qr }).then((r) => r.data),
+
+  /** Récapitulatif d'entrée d'un participant (créateur / co-organisateurs uniquement, 403 sinon) */
+  getAttendeeEntry: (id: string, userId: string) =>
+    apiClient.get<{ data: AttendeeEntrySummary }>(`/events/${id}/attendees/${userId}/entry`).then((r) => r.data.data),
 
   /** Invite friends to an event */
   inviteFriends: (id: string, userIds: string[]) =>
@@ -220,7 +244,7 @@ export const eventsApi = {
 
   getPayoutStatus: (eventId: string) => apiClient.get(`/events/${eventId}/payout/status`),
   
-  report: (eventId: string, data: { reason: string; description?: string }) => apiClient.post(`/events/${eventId}/report`, data),
+  report: (eventId: string, data: { reason: string; description?: string; source?: 'EVENT' }) => apiClient.post(`/events/${eventId}/report`, data),
 
   // Upload cover
   uploadCover: async (file: File) => {

@@ -55,6 +55,8 @@ export const uploadBufferToCloudinaryDetailed = (
         chunk_size: 6000000,
         overwrite: true,
         invalidate: true,
+        // Délai par défaut du SDK : 60 s — trop court pour une vidéo de 50 Mo (vidéo : 10 min)
+        timeout: isVideo ? 600000 : 120000,
       },
       (error, result) => {
         if (error) {

@@ -42,7 +42,8 @@ export function notifTitle(n: any): string {
 
 export function notifBody(n: any): string {
   if (isParticipantLeft(n)) {
-    return i18n.t('notifications.participantLeftBody', { name: n.data.firstName, event: n.data.eventTitle ?? '' })
+    const body = i18n.t('notifications.participantLeftBody', { name: n.data.firstName, event: n.data.eventTitle ?? '' })
+    return n.data.reason ? `${body} ${i18n.t('notifications.participantLeftReason', { reason: n.data.reason })}` : body
   }
   if (isJoinApprovedTicketReady(n)) return i18n.t('notifications.joinApprovedTicketBody', { event: n.data.eventTitle })
   const reminder = reminderKind(n)

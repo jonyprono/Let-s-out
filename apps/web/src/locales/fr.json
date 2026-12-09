@@ -1137,7 +1137,10 @@
       "requestAccepted": "Participation acceptée !",
       "requestDeclined": "Demande refusée.",
       "chatStartError": "Impossible de démarrer la conversation"
-    }
+    },
+    "reportEvent": "Signaler l'événement",
+    "reportSent": "Merci, le signalement a été envoyé.",
+    "reportError": "Le signalement n'a pas pu être envoyé."
   },
   "eventView": {
     "kycRequired": "Votre compte doit être vérifié pour publier un événement payant ou avec cagnotte.",
@@ -1258,15 +1261,52 @@
       "cancel": "Annuler",
       "success": "Vous avez quitté l'événement",
       "error": "Impossible de quitter l'événement. Réessayez.",
-      "paidError": "Votre participation a été payée : pour l'annuler, faites une demande de remboursement."
+      "paidError": "Votre participation a été payée : pour l'annuler, faites une demande de remboursement.",
+      "refundTitle": "Quitter et demander un remboursement",
+      "refundText": "Votre participation a été payée. Une demande de remboursement sera envoyée à l'organisateur ; vous gardez votre place tant qu'elle n'est pas traitée.",
+      "reasonLabel": "Raison (facultatif)",
+      "reasonPlaceholder": "Ex. : empêchement, changement de programme…",
+      "requestRefund": "Demander le remboursement",
+      "refundRequested": "Demande de remboursement envoyée à l'organisateur.",
+      "refundAlreadyRequested": "Une demande de remboursement est déjà en cours."
     },
     "requestUserFallback": "Utilisateur",
     "declineRequest": "Refuser",
     "acceptRequest": "Accepter",
     "newEdition": "Programmer une nouvelle édition",
     "reschedule": "Reporter l'événement",
+    "entry": {
+      "title": "Entrée de {{name}}",
+      "time": "Heure d'entrée",
+      "method": "Moyen utilisé",
+      "validatedBy": "Validé par",
+      "methodQr": "QR code scanné",
+      "methodCode": "Code du billet saisi",
+      "methodUnknown": "Non renseigné",
+      "byOrganizer": "{{name}} (organisateur)",
+      "byCoHost": "{{name}} (co-organisateur)",
+      "unknown": "Inconnu",
+      "standardTicket": "Billet d'accès",
+      "notYet": "Billet pas encore validé.",
+      "loadError": "Impossible de charger le récapitulatif d'entrée.",
+      "privacy": "Visible uniquement par l'organisateur et les co-organisateurs."
+    },
     "checkedInAt": "Entré à {{time}}",
-    "ticketsCheckedIn": "· {{done}}/{{total}} billets"
+    "ticketsCheckedIn": "· {{done}}/{{total}} billets",
+    "remove": {
+      "button": "Retirer",
+      "title": "Retirer {{name}} ?",
+      "freeText": "Cette personne ne fera plus partie des participants ni de la discussion de l'événement.",
+      "paidWarning": "Participation payée ({{amount}} F CFA) : le motif est obligatoire et une demande de remboursement sera ouverte, traitée par l'équipe Let's Out.",
+      "reasonRequired": "Motif du retrait (obligatoire)",
+      "reasonOptional": "Motif (facultatif)",
+      "reasonPlaceholder": "Expliquez la raison du retrait…",
+      "reasonMin": "{{count}} caractères minimum.",
+      "confirm": "Retirer",
+      "success": "Participant retiré.",
+      "successRefund": "Participant retiré. Une demande de remboursement a été ouverte.",
+      "error": "Impossible de retirer ce participant."
+    }
   },
   "payment": {
     "summaryTitle": "Résumé de la transaction",
@@ -1897,6 +1937,9 @@
     "voiceNote": "🎤 Message vocal",
     "quotedNotLoaded": "Ce message est trop ancien pour être affiché ici.",
     "upload": {
+      "cancel": "Annuler",
+      "sendFailed": "Fichier envoyé mais message non distribué.",
+      "audioTooLarge": "Note vocale trop volumineuse.",
       "videoTooLarge": "Vidéo trop volumineuse (100 Mo maximum).",
       "imageTooLarge": "Photo trop volumineuse ou en trop haute résolution.",
       "unsupported": "Format de fichier non pris en charge (photo ou vidéo uniquement).",
@@ -2059,7 +2102,9 @@
     "pendingInvitesAria_one": "{{count}} invitation en attente",
     "pendingInvitesAria_other": "{{count}} invitations en attente",
     "searchError": "La recherche a échoué. Réessayez dans quelques secondes.",
-    "radiusLabel": "Rayon : {{radius}}"
+    "radiusLabel": "Rayon : {{radius}}",
+    "reportSent": "Merci, le signalement a été envoyé.",
+    "reportError": "Le signalement n'a pas pu être envoyé."
   },
   "radarView": {
     "rechercheDOutstersAProximite": "Recherche d'Outsters à proximité...",
@@ -2364,7 +2409,8 @@
     "reminderJ1Title": "C'est bientôt !",
     "reminderJ1Body": "Plus que {{hours}}h avant {{event}} ! Est-ce que ton outfit est prêt ? ✨",
     "reminderTodayTitle": "C'est aujourd'hui !",
-    "reminderTodayBody": "{{event}} a lieu aujourd'hui. Est-ce que ton outfit est prêt ? ✨"
+    "reminderTodayBody": "{{event}} a lieu aujourd'hui. Est-ce que ton outfit est prêt ? ✨",
+    "participantLeftReason": "Raison : {{reason}}"
   },
   "forgotPassword": {
     "veuillezSelectionnerSmsOuWhatsapp": "Veuillez sélectionner SMS ou Whatsapp.",

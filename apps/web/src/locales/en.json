@@ -1136,7 +1136,10 @@
       "requestAccepted": "Participation accepted!",
       "requestDeclined": "Request declined.",
       "chatStartError": "Couldn't start the conversation"
-    }
+    },
+    "reportEvent": "Report event",
+    "reportSent": "Thanks, your report has been sent.",
+    "reportError": "Your report couldn't be sent."
   },
   "eventView": {
     "kycRequired": "Your account must be verified to publish a paid event or one with a shared pot.",
@@ -1257,15 +1260,52 @@
       "cancel": "Cancel",
       "success": "You left the event",
       "error": "Couldn't leave the event. Please try again.",
-      "paidError": "Your participation was paid: to cancel it, please request a refund."
+      "paidError": "Your participation was paid: to cancel it, please request a refund.",
+      "refundTitle": "Leave and request a refund",
+      "refundText": "Your participation was paid. A refund request will be sent to the organizer; you keep your spot until it is processed.",
+      "reasonLabel": "Reason (optional)",
+      "reasonPlaceholder": "E.g. something came up, change of plans…",
+      "requestRefund": "Request a refund",
+      "refundRequested": "Refund request sent to the organizer.",
+      "refundAlreadyRequested": "A refund request is already in progress."
     },
     "requestUserFallback": "User",
     "declineRequest": "Decline",
     "acceptRequest": "Accept",
     "newEdition": "Schedule a new edition",
     "reschedule": "Reschedule the event",
+    "entry": {
+      "title": "{{name}}'s entry",
+      "time": "Entry time",
+      "method": "Checked with",
+      "validatedBy": "Checked in by",
+      "methodQr": "QR code scanned",
+      "methodCode": "Ticket code typed in",
+      "methodUnknown": "Not recorded",
+      "byOrganizer": "{{name}} (organizer)",
+      "byCoHost": "{{name}} (co-organizer)",
+      "unknown": "Unknown",
+      "standardTicket": "Access ticket",
+      "notYet": "Ticket not checked in yet.",
+      "loadError": "Couldn't load the entry summary.",
+      "privacy": "Only visible to the organizer and co-organizers."
+    },
     "checkedInAt": "Checked in at {{time}}",
-    "ticketsCheckedIn": "· {{done}}/{{total}} tickets"
+    "ticketsCheckedIn": "· {{done}}/{{total}} tickets",
+    "remove": {
+      "button": "Remove",
+      "title": "Remove {{name}}?",
+      "freeText": "This person will no longer be a participant or in the event chat.",
+      "paidWarning": "Paid participation ({{amount}} F CFA): a reason is required and a refund request will be opened, handled by the Let's Out team.",
+      "reasonRequired": "Reason for removal (required)",
+      "reasonOptional": "Reason (optional)",
+      "reasonPlaceholder": "Explain why you're removing them…",
+      "reasonMin": "At least {{count}} characters.",
+      "confirm": "Remove",
+      "success": "Participant removed.",
+      "successRefund": "Participant removed. A refund request has been opened.",
+      "error": "Couldn't remove this participant."
+    }
   },
   "payment": {
     "summaryTitle": "Transaction summary",
@@ -1896,6 +1936,9 @@
     "voiceNote": "🎤 Voice message",
     "quotedNotLoaded": "This message is too old to be shown here.",
     "upload": {
+      "cancel": "Cancel",
+      "sendFailed": "File uploaded but the message wasn't delivered.",
+      "audioTooLarge": "Voice note is too large.",
       "videoTooLarge": "Video too large (100 MB maximum).",
       "imageTooLarge": "Photo too large or resolution too high.",
       "unsupported": "Unsupported file format (photos or videos only).",
@@ -2058,7 +2101,9 @@
     "pendingInvitesAria_one": "{{count}} pending invitation",
     "pendingInvitesAria_other": "{{count}} pending invitations",
     "searchError": "The search failed. Please try again in a few seconds.",
-    "radiusLabel": "Radius: {{radius}}"
+    "radiusLabel": "Radius: {{radius}}",
+    "reportSent": "Thanks, your report has been sent.",
+    "reportError": "Your report couldn't be sent."
   },
   "radarView": {
     "rechercheDOutstersAProximite": "Searching for Outsters nearby...",
@@ -2363,7 +2408,8 @@
     "reminderJ1Title": "Almost there!",
     "reminderJ1Body": "Only {{hours}}h until {{event}}! Is your outfit ready? ✨",
     "reminderTodayTitle": "It's today!",
-    "reminderTodayBody": "{{event}} is happening today. Is your outfit ready? ✨"
+    "reminderTodayBody": "{{event}} is happening today. Is your outfit ready? ✨",
+    "participantLeftReason": "Reason: {{reason}}"
   },
   "forgotPassword": {
     "veuillezSelectionnerSmsOuWhatsapp": "Please select SMS or WhatsApp.",

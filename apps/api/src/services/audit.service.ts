@@ -19,6 +19,8 @@ export type AuditAction =
   | 'SETTING_CHANGED'
   | 'ANONYMOUS_IDENTITY_VIEWED'
   | 'BIRTHDATE_CHANGED'
+  | 'PARTICIPANT_REMOVED'
+  | 'REFUND_RESOLVED'
 
 export interface AuditEntry {
   actorId?: string

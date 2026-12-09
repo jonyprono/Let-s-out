@@ -9,8 +9,10 @@ import { EmailService } from '../../services/email.service'
 import { eventGenderDenial } from '../../services/signup-policy.service'
 import { isKycVerified } from '../../services/kyc.service'
 import { isOwnMedicalProofRef, PUBLIC_PARTNER_ORG_SELECT } from '../charities/charities.routes'
-import { checkInTicket, ensureTicketToken, parseTicketPayload, ticketQrPayload, ticketQrPng } from '../../services/ticket.service'
+import { canCheckIn, checkInTicket, ensureTicketToken, parseTicketPayload, ticketQrPayload, ticketQrPng } from '../../services/ticket.service'
 import { eventTimeWhere } from './event-time-where'
+import { reportBodySchema, submitReport } from '../../services/report.service'
+import { writeAuditLog } from '../../services/audit.service'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -1519,6 +1521,13 @@ export default async function eventsRoutes(app: FastifyInstance) {
   app.delete('/:id/join', { preHandler: [app.authenticate] }, async (req, reply) => {
     const { sub } = req.user as { sub: string }
     const { id } = req.params as { id: string }
+    // Raison du départ (facultative) ; requestRefund : participation payée → demande de remboursement
+    const leaveBody = z.object({
+      reason: z.string().trim().max(300).optional(),
+      requestRefund: z.boolean().optional(),
+    }).safeParse(req.body ?? {})
+    const leaveReason = leaveBody.success ? leaveBody.data.reason || '' : ''
+    const wantsRefund = leaveBody.success && leaveBody.data.requestRefund === true
 
     const event = await app.prisma.event.findUnique({
       where: { id },
@@ -1531,18 +1540,57 @@ export default async function eventsRoutes(app: FastifyInstance) {
 
     const booking = await app.prisma.booking.findUnique({
       where: { userId_eventId: { userId: sub, eventId: id } },
-      include: { _count: { select: { tickets: true, payments: { where: { status: 'SUCCEEDED' } } } } },
+      include: {
+        tickets: { select: { price: true } },
+        _count: { select: { tickets: true, payments: { where: { status: 'SUCCEEDED' } } } },
+      },
     })
 
     // Participation PAYÉE (prix, billets ou cagnotte, y compris contribution anonyme) : quitter
-    // annulerait l'accès sans remboursement → refusé ; le participant passe par la demande de
-    // remboursement existante.
-    if (booking && booking.status === 'CONFIRMED' &&
-        ((booking.totalPaid ?? 0) > 0 || booking._count.tickets > 0 || booking._count.payments > 0)) {
-      return reply.code(409).send({
-        error: 'Participation payée : utilisez la demande de remboursement.',
-        code: 'PAID_PARTICIPATION',
+    // annulerait l'accès sans remboursement → jamais de départ direct. Avec requestRefund, une demande
+    // de remboursement est envoyée à l'organisateur ; la place est conservée tant qu'elle n'est pas traitée.
+    const paid = booking ? paidParticipation(booking) : null
+    if (booking && booking.status === 'CONFIRMED' && paid?.isPaid) {
+      if (!wantsRefund) {
+        return reply.code(409).send({
+          error: 'Participation payée : utilisez la demande de remboursement.',
+          code: 'PAID_PARTICIPATION',
+        })
+      }
+      const pendingRefund = await app.prisma.participantRefundRequest.findFirst({
+        where: { bookingId: booking.id, status: 'PENDING' },
+        select: { id: true },
       })
+      if (pendingRefund) {
+        return reply.code(409).send({ error: 'Une demande de remboursement est déjà en cours.', code: 'REFUND_ALREADY_REQUESTED' })
+      }
+      const refundRequest = await app.prisma.participantRefundRequest.create({
+        data: {
+          userId: sub, eventId: id, bookingId: booking.id, amount: paid.amount,
+          reason: leaveReason || 'Départ de l\'événement',
+          origin: 'PARTICIPANT_LEAVE', initiatorId: sub,
+        },
+        select: { id: true },
+      })
+      await writeAuditLog(app.prisma, {
+        actorId: sub, actorRole: 'PARTICIPANT', action: 'REFUND_REQUESTED',
+        targetType: 'refundRequest', targetId: refundRequest.id, eventId: id,
+        amount: paid.amount, comment: leaveReason || undefined, ipAddress: req.ip,
+      })
+      if (event?.creatorId) {
+        try {
+          const profile = await app.prisma.profile.findUnique({ where: { userId: sub }, select: { displayName: true } })
+          const firstName = (profile?.displayName || '').trim().split(/\s+/)[0] || 'Un participant'
+          await createAndSendNotification(app, {
+            userId: event.creatorId,
+            type: 'SYSTEM',
+            title: '💸 Demande de remboursement',
+            body: `${firstName} souhaite quitter « ${event.title} » et demande le remboursement de ${paid.amount.toLocaleString('fr-FR')} F CFA.${leaveReason ? ` Raison : ${leaveReason}` : ''}`,
+            data: { eventId: id, refundRequestId: refundRequest.id, kind: 'LEAVE_REFUND_REQUEST', screen: 'event-details' },
+          })
+        } catch (e) { app.log.warn(`Failed to send leave-refund notification: ${e}`) }
+      }
+      return reply.code(202).send({ refundRequested: true, refundRequestId: refundRequest.id })
     }
 
     const operations: any[] = []
@@ -1598,8 +1646,8 @@ export default async function eventsRoutes(app: FastifyInstance) {
           userId: event.creatorId,
           type: 'PARTICIPANT_LEFT',
           title: '👋 Départ d\'un participant',
-          body: `${firstName} a quitté ton événement « ${event.title} ».`,
-          data: { eventId: id, firstName, eventTitle: event.title, leaverId: sub, screen: 'event-details' },
+          body: `${firstName} a quitté ton événement « ${event.title} ».${leaveReason ? ` Raison : ${leaveReason}` : ''}`,
+          data: { eventId: id, firstName, eventTitle: event.title, leaverId: sub, screen: 'event-details', ...(leaveReason ? { reason: leaveReason } : {}) },
         })
       } catch (e) { app.log.warn(`Failed to send participant-left notification: ${e}`) }
     }
@@ -1961,6 +2009,163 @@ export default async function eventsRoutes(app: FastifyInstance) {
     const { qr } = (req.body ?? {}) as { qr?: string }
     const result = await checkInTicket(app.prisma, id, sub, qr)
     return reply.code(result.status).send(result.body)
+  })
+
+  // Récapitulatif d'entrée d'un participant (heure, billet / moyen de validation, qui a validé).
+  // CONFIDENTIEL : créateur et co-organisateurs uniquement (403 pour les participants).
+  app.get('/:id/attendees/:userId/entry', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { sub } = req.user as { sub: string }
+    const { id, userId } = req.params as { id: string; userId: string }
+    const event = await app.prisma.event.findUnique({ where: { id }, select: { creatorId: true, coHostIds: true } })
+    if (!event) return reply.code(404).send({ error: 'Événement introuvable.', code: 'EVENT_NOT_FOUND' })
+    if (!canCheckIn(event, sub)) {
+      return reply.code(403).send({ error: 'Réservé à l\'organisateur et aux co-organisateurs.', code: 'ENTRY_FORBIDDEN' })
+    }
+
+    const booking = await app.prisma.booking.findFirst({
+      where: { eventId: id, userId, status: 'CONFIRMED' },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        checkedInAt: true, checkedInById: true, checkInMethod: true,
+        tickets: {
+          select: { tierName: true, price: true, checkedInAt: true, checkedInById: true, checkInMethod: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    })
+    if (!booking) return reply.code(404).send({ error: 'Participation introuvable.', code: 'BOOKING_NOT_FOUND' })
+
+    // Billetterie : une entrée par billet individuel ; sinon le billet unique de la réservation
+    const rawEntries = booking.tickets.length > 0
+      ? booking.tickets.map((t) => ({ ticketLabel: t.tierName as string | null, price: t.price as number | null, checkedInAt: t.checkedInAt, checkedInById: t.checkedInById, method: t.checkInMethod }))
+      : [{ ticketLabel: null, price: null, checkedInAt: booking.checkedInAt, checkedInById: booking.checkedInById, method: booking.checkInMethod }]
+
+    const validatorIds = [...new Set(rawEntries.map((e) => e.checkedInById).filter((v): v is string => !!v))]
+    const profiles = validatorIds.length
+      ? await app.prisma.profile.findMany({ where: { userId: { in: validatorIds } }, select: { userId: true, displayName: true, username: true } })
+      : []
+    const nameById = new Map(profiles.map((p) => [p.userId, p.displayName || p.username || null]))
+    const roleOf = (uid: string): 'ORGANIZER' | 'CO_HOST' | null =>
+      uid === event.creatorId ? 'ORGANIZER' : (event.coHostIds || []).includes(uid) ? 'CO_HOST' : null
+
+    return reply.send({
+      data: {
+        entries: rawEntries.map((e) => ({
+          ticketLabel: e.ticketLabel,
+          price: e.price,
+          checkedInAt: e.checkedInAt,
+          method: e.method === 'QR' || e.method === 'CODE' ? e.method : null,
+          validatedBy: e.checkedInById
+            ? { name: nameById.get(e.checkedInById) ?? null, role: roleOf(e.checkedInById) }
+            : null,
+        })),
+      },
+    })
+  })
+
+  // Retrait d'un participant par l'organisateur / un co-organisateur.
+  //  - participation gratuite : retrait direct (motif facultatif) ;
+  //  - participation PAYÉE (prix, billets, cagnotte) : motif obligatoire + demande de remboursement
+  //    ouverte automatiquement (origine ORGANIZER_REMOVAL), visible et traitée par l'admin —
+  //    aucun retrait payant ne peut se faire sans remboursement.
+  app.post('/:id/attendees/:userId/remove', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { sub } = req.user as { sub: string }
+    const { id, userId } = req.params as { id: string; userId: string }
+    const parsedBody = z.object({ reason: z.string().trim().max(500).optional() }).safeParse(req.body ?? {})
+    if (!parsedBody.success) return reply.code(400).send({ error: parsedBody.error.message, code: 'INVALID_BODY' })
+    const reason = parsedBody.data.reason ?? ''
+
+    const event = await app.prisma.event.findUnique({
+      where: { id },
+      select: { id: true, title: true, creatorId: true, coHostIds: true, conversation: { select: { id: true } } },
+    })
+    if (!event) return reply.code(404).send({ error: 'Événement introuvable.', code: 'EVENT_NOT_FOUND' })
+    if (!canCheckIn(event, sub)) {
+      return reply.code(403).send({ error: 'Seuls l\'organisateur et les co-organisateurs peuvent retirer un participant.', code: 'REMOVE_FORBIDDEN' })
+    }
+    if (userId === event.creatorId) return reply.code(400).send({ error: 'L\'organisateur ne peut pas être retiré.', code: 'CANNOT_REMOVE_ORGANIZER' })
+    if (userId === sub) return reply.code(400).send({ error: 'Utilise « Quitter l\'événement ».', code: 'CANNOT_REMOVE_SELF' })
+    if ((event.coHostIds || []).includes(userId) && sub !== event.creatorId) {
+      return reply.code(403).send({ error: 'Seul l\'organisateur peut retirer un co-organisateur.', code: 'COHOST_REMOVAL_FORBIDDEN' })
+    }
+
+    const booking = await app.prisma.booking.findUnique({
+      where: { userId_eventId: { userId, eventId: id } },
+      include: { tickets: { select: { price: true } }, _count: { select: { payments: { where: { status: 'SUCCEEDED' } } } } },
+    })
+    if (!booking || booking.status !== 'CONFIRMED') {
+      return reply.code(404).send({ error: 'Cette personne ne participe pas à l\'événement.', code: 'NOT_A_PARTICIPANT' })
+    }
+    const paid = paidParticipation(booking)
+    if (paid.isPaid && reason.length < 10) {
+      return reply.code(400).send({
+        error: 'Participation payée : indique le motif du retrait (10 caractères minimum). Un remboursement sera ouvert.',
+        code: 'REMOVAL_REASON_REQUIRED',
+      })
+    }
+
+    const outcome = await app.prisma.$transaction(async (tx) => {
+      // Conditionnel : deux retraits simultanés ne décomptent qu'une place
+      const { count } = await tx.booking.updateMany({
+        where: { id: booking.id, status: 'CONFIRMED' },
+        // leftAt null : retrait par l'organisateur (≠ départ volontaire) → ne peut pas rejoindre seul
+        data: { status: 'CANCELLED', leftAt: null },
+      })
+      if (count === 0) return { removed: false as const }
+      await tx.event.update({ where: { id }, data: { currentAttendees: { decrement: 1 } } })
+      if (event.conversation?.id) {
+        await tx.conversationMember.deleteMany({ where: { conversationId: event.conversation.id, userId } })
+      }
+      const refundRequest = paid.isPaid
+        ? await tx.participantRefundRequest.create({
+            data: {
+              userId, eventId: id, bookingId: booking.id, amount: paid.amount,
+              reason: `Retrait par l'organisateur : ${reason}`,
+              origin: 'ORGANIZER_REMOVAL', initiatorId: sub,
+            },
+            select: { id: true },
+          })
+        : null
+      return { removed: true as const, refundRequestId: refundRequest?.id ?? null }
+    })
+    if (!outcome.removed) return reply.code(409).send({ error: 'Participant déjà retiré.', code: 'ALREADY_REMOVED' })
+
+    await writeAuditLog(app.prisma, {
+      actorId: sub,
+      actorRole: sub === event.creatorId ? 'ORGANIZER' : 'CO_HOST',
+      action: 'PARTICIPANT_REMOVED',
+      targetType: 'booking',
+      targetId: booking.id,
+      eventId: id,
+      amount: paid.isPaid ? paid.amount : undefined,
+      comment: reason || undefined,
+      newValue: { removedUserId: userId, refundRequestId: outcome.refundRequestId },
+      ipAddress: req.ip,
+    })
+
+    try {
+      await createAndSendNotification(app, {
+        userId,
+        type: 'SYSTEM',
+        title: '🚪 Retrait d\'un événement',
+        body: paid.isPaid
+          ? `Tu as été retiré de « ${event.title} ». Motif : ${reason}. Une demande de remboursement de ${paid.amount.toLocaleString('fr-FR')} F CFA a été ouverte et sera traitée par l'équipe Let's Out.`
+          : `Tu as été retiré de « ${event.title} »${reason ? `. Motif : ${reason}` : ''}.`,
+        data: { eventId: id, kind: 'REMOVED_FROM_EVENT', screen: 'event-details', ...(outcome.refundRequestId ? { refundRequestId: outcome.refundRequestId } : {}) },
+      })
+      if (paid.isPaid) {
+        const admins = await app.prisma.user.findMany({ where: { role: 'ADMIN', deletedAt: null }, select: { id: true } })
+        await createAndSendNotificationMany(app, admins.map((a) => ({
+          userId: a.id,
+          type: 'SYSTEM',
+          title: '💸 Remboursement à traiter',
+          body: `Un participant payant (${paid.amount.toLocaleString('fr-FR')} F CFA) a été retiré de « ${event.title} ». Motif : ${reason}`,
+          data: { eventId: id, kind: 'REFUND_TO_PROCESS', refundRequestId: outcome.refundRequestId ?? '', screen: 'admin-refunds' },
+        })))
+      }
+    } catch (e) { app.log.warn(`[remove participant] notification non envoyée: ${e}`) }
+
+    return reply.send({ removed: true, refundRequestId: outcome.refundRequestId })
   })
 
   // Join private event via code (QR scan)
@@ -2392,20 +2597,32 @@ export default async function eventsRoutes(app: FastifyInstance) {
   app.post('/:id/report', { preHandler: [app.authenticate] }, async (req, reply) => {
     const { sub: userId } = req.user as { sub: string }
     const { id: eventId } = req.params as { id: string }
-    const { reason, description } = req.body as { reason: string, description?: string }
+    // Motif validé (avant : motif libre → erreur 500 si inconnu)
+    const parsed = reportBodySchema.safeParse(req.body)
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message, code: 'INVALID_REPORT' })
 
-    const event = await app.prisma.event.findUnique({ where: { id: eventId } })
+    const event = await app.prisma.event.findUnique({ where: { id: eventId }, select: { id: true, creatorId: true } })
     if (!event) return reply.code(404).send({ error: 'Event not found' })
+    if (event.creatorId === userId) return reply.code(400).send({ error: 'Tu ne peux pas signaler ton propre événement.', code: 'SELF_REPORT' })
 
-    const report = await app.prisma.report.create({
-      data: {
-        reporterId: userId,
-        eventId: eventId,
-        reason: reason as any,
-        description,
-      }
+    await submitReport(app, {
+      reporterId: userId,
+      target: { eventId },
+      reason: parsed.data.reason,
+      description: parsed.data.description,
+      source: parsed.data.source ?? 'EVENT',
     })
 
-    return reply.send({ success: true, data: report })
+    return reply.send({ success: true })
   })
+}
+
+/**
+ * Participation payée (prix, billets ou cagnotte, y compris contribution anonyme) et montant à
+ * rembourser : le plus élevé entre le total payé et la somme des billets individuels.
+ */
+function paidParticipation(booking: { totalPaid: number | null; tickets: Array<{ price: number }>; _count: { payments: number } }): { isPaid: boolean; amount: number } {
+  const ticketsTotal = booking.tickets.reduce((sum, t) => sum + (t.price || 0), 0)
+  const amount = Math.max(booking.totalPaid ?? 0, ticketsTotal)
+  return { isPaid: amount > 0 || booking.tickets.length > 0 || booking._count.payments > 0, amount }
 }

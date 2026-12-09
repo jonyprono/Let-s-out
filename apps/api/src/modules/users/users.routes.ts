@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 import { createAndSendNotification } from '../notifications/notifications.routes'
+import { reportBodySchema, submitReport } from '../../services/report.service'
 import { uploadKycFile } from '../../services/cloudinary.service'
 import { evaluateUserBadges } from '../../services/badge.service'
 import { KYC_DOCUMENT_ERROR_MESSAGES, findKycDuplicates, isKycDocumentType, validateKycDocument } from '../../services/kyc-document.service'
@@ -1165,21 +1166,19 @@ export default async function usersRoutes(app: FastifyInstance) {
   app.post('/:userId/report', async (req, reply) => {
     const { userId } = req.params as { userId: string }
     const { sub } = req.user as { sub: string }
-    const bodySchema = z.object({
-      reason: z.enum(['SPAM', 'INAPPROPRIATE', 'FAKE', 'HARASSMENT', 'SCAM', 'HATE_SPEECH', 'OTHER']),
-      description: z.string().max(500).optional()
-    })
-    
-    const parsed = bodySchema.safeParse(req.body)
+    const parsed = reportBodySchema.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message })
+    if (userId === sub) return reply.code(400).send({ error: 'Tu ne peux pas te signaler toi-même.', code: 'SELF_REPORT' })
+    const target = await app.prisma.user.findUnique({ where: { id: userId }, select: { id: true } })
+    if (!target) return reply.code(404).send({ error: 'Utilisateur introuvable.', code: 'USER_NOT_FOUND' })
 
-    await app.prisma.report.create({
-      data: {
-        reporterId: sub,
-        reportedId: userId,
-        reason: parsed.data.reason,
-        description: parsed.data.description
-      }
+    // Un signalement en attente par signaleur ; alerte admin en cas de signalements répétés (dont OUT RADAR)
+    await submitReport(app, {
+      reporterId: sub,
+      target: { reportedId: userId },
+      reason: parsed.data.reason,
+      description: parsed.data.description,
+      source: parsed.data.source,
     })
 
     return reply.send({ success: true })

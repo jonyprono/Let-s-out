@@ -153,8 +153,8 @@ apiClient.interceptors.request.use(async (config) => {
   // Let the browser handle FormData boundary automatically
   if (config.data instanceof FormData) {
     delete config.headers['Content-Type']
-    // File uploads can be slow on Render — give them 3 minutes
-    config.timeout = 180000
+    // File uploads can be slow — at least 3 minutes, or more when the caller asks for it (large videos)
+    config.timeout = Math.max(config.timeout ?? 0, 180000)
   } else if (['post', 'put', 'patch'].includes(config.method?.toLowerCase() || '')) {
     // Force an empty object for POST/PUT/PATCH so Axios and CapacitorHttp don't drop Content-Type
     config.data = config.data || {}

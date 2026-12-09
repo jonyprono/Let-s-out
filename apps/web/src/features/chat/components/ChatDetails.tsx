@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { motion, useMotionValue, useTransform, animate } from 'motion/react'
 import { useParams, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronDown, Send, Play, Pause, Maximize, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronDown, Send, Play, Pause, Maximize, MapPin, Calendar, Users, Share2, X, MoreVertical, Trash2, AlertCircle } from 'lucide-react'
+import axios from 'axios'
 import { format } from 'date-fns'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConversationMessages, useConversation, chatApi, useSendMessage, useConversationPresence } from '@/features/chat/api'
@@ -128,6 +129,23 @@ function pauseAllMedia(except?: HTMLMediaElement | null) {
     const media = el as HTMLMediaElement
     if (media !== except && !media.paused) media.pause()
   })
+}
+
+/** Contenu d'un message envoyé (même forme que useSendMessage) */
+type SendMessagePayload = { content: string; type?: string; mediaUrl?: string; replyToId?: string; caption?: string; _replyTo?: Message | null }
+
+/** Envoi d'un média : conservé tant qu'il n'est pas parti, pour « Réessayer » sans tout refaire */
+type MediaSendJob = {
+  tempId: string
+  file: File
+  kind: MediaKind | 'AUDIO'
+  /** Aperçu local (blob) affiché pendant l'envoi */
+  localUrl: string
+  placeholder: Message
+  showProgress: boolean
+  buildPayload: (url: string) => SendMessagePayload
+  /** Renseigné une fois le fichier en ligne : un nouvel essai ne renvoie alors que le message */
+  uploadedUrl?: string
 }
 
 /** Citation jointe à un vocal envoyé en réponse */
@@ -916,14 +934,90 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     setPendingFile(null)
   }
 
+  // ── Envoi des médias (photo, vidéo, vocal) ─────────────────────────────────
+  // Un média dont l'envoi échoue n'est JAMAIS retiré en silence : sa bulle reste dans la discussion
+  // avec la cause de l'échec, « Réessayer » et « Annuler ».
+  const failedMediaRef = useRef(new Map<string, MediaSendJob>())
+
+  const patchTempMessage = (tempId: string, patch: Partial<Message>) => {
+    qc.setQueryData<Message[]>(['chat', 'messages', id], (old) =>
+      old?.map((m) => (m.id === tempId ? { ...m, ...patch } : m)))
+  }
+  const removeTempMessage = (tempId: string) => {
+    qc.setQueryData<Message[]>(['chat', 'messages', id], (old) => old?.filter((m) => m.id !== tempId))
+  }
+  /** Bulle temporaire mise à jour si elle est encore affichée, sinon remise en bas de la discussion */
+  const upsertTempMessage = (msg: Message) => {
+    qc.setQueryData<Message[]>(['chat', 'messages', id], (old = []) =>
+      old.some((m) => m.id === msg.id) ? old.map((m) => (m.id === msg.id ? msg : m)) : [msg, ...old])
+  }
+
+  const runMediaSend = async (job: MediaSendJob): Promise<void> => {
+    failedMediaRef.current.delete(job.tempId)
+    upsertTempMessage({ ...job.placeholder, _uploadError: undefined, _uploadProgress: job.uploadedUrl ? undefined : job.showProgress ? 0 : undefined })
+    try {
+      if (!job.uploadedUrl) {
+        const toSend = job.kind === 'IMAGE' ? await prepareImageForUpload(job.file) : job.file
+        job.uploadedUrl = await chatApi.uploadMedia(
+          toSend,
+          job.showProgress ? (percent) => patchTempMessage(job.tempId, { _uploadProgress: percent }) : undefined,
+        )
+      }
+      // Le message optimiste du hook d'envoi prend le relais de l'aperçu local
+      removeTempMessage(job.tempId)
+      await sendMsgAsync(job.buildPayload(job.uploadedUrl))
+      scrollToBottomAfterSend()
+      URL.revokeObjectURL(job.localUrl)
+      // Copie locale (galerie de l'app) : après l'envoi et sans le bloquer
+      void saveFileLocally(job.file, job.file.name)
+    } catch (err) {
+      const step = job.uploadedUrl ? 'message' : 'upload'
+      console.error('[chat] Échec de l\'envoi du média', {
+        kind: job.kind,
+        step,
+        sizeBytes: job.file.size,
+        status: axios.isAxiosError(err) ? err.response?.status : undefined,
+        code: axios.isAxiosError(err) ? (err.response?.data as { code?: string } | undefined)?.code ?? err.code : undefined,
+        error: err,
+      })
+      const errorKey = step === 'message' ? 'chatDetails.upload.sendFailed' : uploadErrorKey(err, job.kind)
+      failedMediaRef.current.set(job.tempId, job)
+      upsertTempMessage({ ...job.placeholder, _uploadError: errorKey, _uploadProgress: undefined })
+      toast.error(t(errorKey))
+    }
+  }
+
+  const retryFailedMedia = (tempId: string) => {
+    const job = failedMediaRef.current.get(tempId)
+    if (job) void runMediaSend(job)
+  }
+
+  const cancelFailedMedia = (tempId: string) => {
+    const job = failedMediaRef.current.get(tempId)
+    failedMediaRef.current.delete(tempId)
+    removeTempMessage(tempId)
+    if (job) URL.revokeObjectURL(job.localUrl)
+  }
+
+  // Sortie de la discussion : les médias en échec (non renvoyables hors de cet écran) sont retirés
+  useEffect(() => {
+    const failed = failedMediaRef.current
+    return () => {
+      failed.forEach((job) => {
+        URL.revokeObjectURL(job.localUrl)
+        qc.setQueryData<Message[]>(['chat', 'messages', job.placeholder.conversationId], (old) => old?.filter((m) => m.id !== job.tempId))
+      })
+      failed.clear()
+    }
+  }, [qc])
+
   // Envoi de la photo / vidéo en attente : bulle immédiate avec progression, puis message réel
   const handleSendPendingFile = async (caption?: string) => {
     if (!pendingFile || !id) return
     const { file, localUrl, kind } = pendingFile
     const currentReply = replyToMsgRef.current
     const captionText = kind === 'IMAGE' ? caption?.trim() || undefined : undefined
-    const messagesKey = ['chat', 'messages', id]
-    const tempId = `uploading-${Date.now()}`
+    const tempId = `uploading-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const replyTo = currentReply
       ? { id: currentReply.id, content: currentReply.content, type: currentReply.type, sender: { profile: { displayName: currentReply.senderName, avatarUrl: null } } }
       : null
@@ -931,7 +1025,7 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     setPendingFile(null)
     setReplyToMsg(null)
 
-    const uploading: UploadingMessage = {
+    const placeholder: UploadingMessage = {
       id: tempId,
       type: kind,
       content: captionText ?? localUrl,
@@ -946,38 +1040,23 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       _optimistic: true,
       _uploadProgress: 0,
     }
-    qc.setQueryData<Message[]>(messagesKey, (old) => [uploading, ...(old ?? [])])
     scrollToBottomAfterSend()
-
-    const setProgress = (percent: number) => {
-      qc.setQueryData<Message[]>(messagesKey, (old) =>
-        old?.map((m) => (m.id === tempId ? { ...m, _uploadProgress: percent } : m)))
-    }
-    const removeUploading = () => {
-      qc.setQueryData<Message[]>(messagesKey, (old) => old?.filter((m) => m.id !== tempId))
-    }
-
-    try {
-      const toSend = kind === 'IMAGE' ? await prepareImageForUpload(file) : file
-      const url = await chatApi.uploadMedia(toSend, setProgress)
-      removeUploading()
-      sendMsg({
+    await runMediaSend({
+      tempId,
+      file,
+      kind,
+      localUrl,
+      placeholder,
+      showProgress: true,
+      buildPayload: (url) => ({
         // Même format qu'avant : image = légende + mediaUrl ; vidéo = URL en contenu
         content: kind === 'IMAGE' ? (captionText ?? url) : url,
         ...(kind === 'IMAGE' ? { mediaUrl: url } : {}),
         type: kind,
         ...(captionText ? { caption: captionText } : {}),
         ...(currentReply ? { replyToId: currentReply.id, _replyTo: replyTo as unknown as Message } : {}),
-      })
-      scrollToBottomAfterSend()
-      // Copie locale (galerie de l'app) : après l'envoi et sans le bloquer
-      void saveFileLocally(file, file.name)
-    } catch (err) {
-      removeUploading()
-      toast.error(t(uploadErrorKey(err, kind)))
-    } finally {
-      URL.revokeObjectURL(localUrl)
-    }
+      }),
+    })
   }
 
   // Voice Notes
@@ -998,14 +1077,11 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
     void stopVoiceRecorder(session.recorder).then(() => session.stream.getTracks().forEach((track) => track.stop()))
   }, [])
 
-  /**
-   * Envoi d'un vocal finalisé : aperçu immédiat, upload, puis message.
-   * En cas d'échec, le vocal n'est jamais perdu en silence : message d'erreur + « Réessayer ».
-   */
+  /** Envoi d'un vocal finalisé : aperçu immédiat, upload, puis message (échec → bulle « Réessayer / Annuler »). */
   const sendVoiceNote = async (file: File, replyFields: VoiceReplyFields) => {
     const tempId = `optimistic-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const localUrl = URL.createObjectURL(file)
-    const optimisticVoice = {
+    const placeholder = {
       id: tempId,
       content: localUrl,
       type: 'AUDIO',
@@ -1018,32 +1094,16 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
       ...(replyFields._replyTo ? { replyToId: replyFields.replyToId, replyTo: replyFields._replyTo } : {}),
       _optimistic: true,
     } as unknown as Message
-    const removeOptimistic = () =>
-      qc.setQueryData<Message[]>(['chat', 'messages', id], (old = []) => old.filter((m) => m.id !== tempId))
-    const reportFailure = () => {
-      toast.error(t('chatDetails.voiceNoteSendFailed'), {
-        duration: 20000,
-        action: { label: t('chatDetails.voiceNoteRetry'), onClick: () => { void sendVoiceNote(file, replyFields) } },
-      })
-    }
-
-    // Prepend so the newest message is at index 0 (bottom of flex-col-reverse)
-    qc.setQueryData<Message[]>(['chat', 'messages', id], (old = []) => [optimisticVoice, ...old])
     scrollToBottomAfterSend()
-
-    try {
-      const url = await chatApi.uploadMedia(file)
-      // Le message optimiste du hook d'envoi prend le relais de l'aperçu local
-      removeOptimistic()
-      await sendMsgAsync({ content: url, type: 'AUDIO', ...replyFields })
-      // Copie locale (galerie de l'app) : après l'envoi et sans le bloquer
-      void saveFileLocally(file, file.name)
-    } catch {
-      removeOptimistic()
-      reportFailure()
-    } finally {
-      URL.revokeObjectURL(localUrl)
-    }
+    await runMediaSend({
+      tempId,
+      file,
+      kind: 'AUDIO',
+      localUrl,
+      placeholder,
+      showProgress: false,
+      buildPayload: (url) => ({ content: url, type: 'AUDIO', ...replyFields }),
+    })
   }
 
   const startRecording = async () => {
@@ -1656,6 +1716,24 @@ export function ChatDetails({ conversationId: propConvId, onBack, isRadarMode }:
                     ) : null}
                     </MessageBubble>
                   </div>
+
+                  {/* Média non parti : jamais retiré en silence — cause + Réessayer / Annuler */}
+                  {msg._uploadError && (
+                    <div className={`flex ${isMe ? 'justify-end' : 'justify-start'} px-3 mt-1`}>
+                      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 max-w-[85%]">
+                        <span className="flex items-center gap-1 text-[12px] text-red-500">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          {t(msg._uploadError)}
+                        </span>
+                        <button onClick={() => retryFailedMedia(msg.id)} className="text-[12px] font-semibold text-[#FF7A00] active:opacity-70">
+                          {t('chatDetails.voiceNoteRetry')}
+                        </button>
+                        <button onClick={() => cancelFailedMedia(msg.id)} className="text-[12px] font-semibold text-[var(--color-text-secondary)] active:opacity-70">
+                          {t('chatDetails.upload.cancel')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   </div>
                 </SwipeReplyRow>

@@ -19,7 +19,9 @@ import {
   Shield,
   EyeOff,
   Ticket,
+  Flag,
 } from 'lucide-react'
+import { ReportModal } from '@/components/shared/ReportModal'
 import { MapContainer, TileLayer, Marker } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import L from 'leaflet'
@@ -173,6 +175,13 @@ export function EventDetails({ onBack }: EventDetailsProps) {
   const user = useAuthStore((s) => s.user)
   const hasHydrated = useAuthStore((s) => s._hasHydrated)
   const { openUserProfile } = useUserProfile()
+  // Signalement de l'événement (aucun point d'entrée avant)
+  const [showReportEvent, setShowReportEvent] = useState(false)
+  const reportEventMut = useMutation({
+    mutationFn: (reason: string) => eventsApi.report(id!, { reason, source: 'EVENT' }),
+    onSuccess: () => { setShowReportEvent(false); toast.success(t('eventDetails.reportSent')) },
+    onError: () => toast.error(t('eventDetails.reportError')),
+  })
   const [showJoinModal, setShowJoinModal] = useState(false)
   // Billetterie multi-tarifs : achat (catégories + quantités) et « Mes billets »
   const [showTicketPurchase, setShowTicketPurchase] = useState(false)
@@ -662,6 +671,16 @@ export function EventDetails({ onBack }: EventDetailsProps) {
                 <Share08Icon className="w-5 h-5" strokeWidth={1.8} />
               </button>
               <SaveEventButton saved={favorite} onClick={handleFavorite} className="w-9 h-9" />
+              {!isOrganizer && !!user && (
+                <button
+                  onClick={() => setShowReportEvent(true)}
+                  aria-label={t('eventDetails.reportEvent')}
+                  title={t('eventDetails.reportEvent')}
+                  className="w-9 h-9 flex items-center justify-center active:scale-95 transition-transform text-[var(--color-icon-secondary)]"
+                >
+                  <Flag className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                </button>
+              )}
             </>
           }
         />
@@ -1591,6 +1610,14 @@ export function EventDetails({ onBack }: EventDetailsProps) {
         </div>
       )}
 
+      {/* Signalement de l'événement */}
+      <ReportModal
+        open={showReportEvent}
+        type="GROUP_OR_CHAT"
+        onClose={() => setShowReportEvent(false)}
+        isPending={reportEventMut.isPending}
+        onConfirm={(reason) => reportEventMut.mutate(reason)}
+      />
       {/* Invite / Share Modal */}
       {showInviteModal && event && (
         <ShareModal

@@ -13,7 +13,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { fetchAdminStats } from '@/features/admin/api/stats-admin.api';
 import { apiClient } from '@/lib/api-client';
-import { AdminPoolsModal, AdminVotesModal, AdminReportsModal, AdminBlockedUsersModal } from './modals/AdminListsModals';
+import { AdminPoolsModal, AdminVotesModal, AdminReportsModal, AdminBlockedUsersModal, AdminRefundRequestsModal } from './modals/AdminListsModals';
 
 const COLORS = ['#FF4D4D', '#4ADE80', '#60A5FA', '#FBBF24', '#A78BFA'];
 
@@ -26,6 +26,7 @@ export function AdminStatsDashboard() {
   const [showPoolsModal, setShowPoolsModal] = useState(false);
   const [showVotesModal, setShowVotesModal] = useState(false);
   const [showReportsModal, setShowReportsModal] = useState(false);
+  const [showRefundsModal, setShowRefundsModal] = useState(false);
   const [showBlocksModal, setShowBlocksModal] = useState(false);
   
   // Commission config state
@@ -366,6 +367,16 @@ export function AdminStatsDashboard() {
             </div>
             <ShieldCheck className="text-red-500/20 w-6 h-6" />
           </div>
+          <div
+            onClick={() => setShowRefundsModal(true)}
+            className="bg-[#1A1A1A] p-4 rounded-xl border border-white/5 flex items-center justify-between cursor-pointer hover:bg-white/[0.02] hover:border-white/20 transition-all group"
+          >
+            <div>
+              <p className="text-xs text-white/50 group-hover:text-white/70">Remboursements à traiter</p>
+              <p className="text-lg font-bold text-amber-400">Voir</p>
+            </div>
+            <ShieldCheck className="text-amber-500/20 w-6 h-6" />
+          </div>
           <div 
             onClick={() => setShowBlocksModal(true)}
             className="bg-[#1A1A1A] p-4 rounded-xl border border-white/5 flex items-center justify-between cursor-pointer hover:bg-white/[0.02] hover:border-white/20 transition-all group"
@@ -383,6 +394,7 @@ export function AdminStatsDashboard() {
       <AdminVotesModal isOpen={showVotesModal} onClose={() => setShowVotesModal(false)} />
       <AdminReportsModal isOpen={showReportsModal} onClose={() => setShowReportsModal(false)} />
       <AdminBlockedUsersModal isOpen={showBlocksModal} onClose={() => setShowBlocksModal(false)} />
+      <AdminRefundRequestsModal isOpen={showRefundsModal} onClose={() => setShowRefundsModal(false)} />
     </div>
   );
 }

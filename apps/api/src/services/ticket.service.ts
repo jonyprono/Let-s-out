@@ -85,6 +85,9 @@ export function ticketQrImageUrl(token: string): string {
 }
 
 /** Seuls le créateur et les co-organisateurs peuvent valider les billets d'un événement. */
+/** Moyen de validation d'un billet à l'entrée (enregistré avec l'heure d'entrée) */
+export type CheckInMethod = 'QR' | 'CODE'
+
 export function canCheckIn(event: { creatorId: string; coHostIds: string[] }, userId: string): boolean {
   return event.creatorId === userId || (event.coHostIds || []).includes(userId)
 }
@@ -98,7 +101,7 @@ export type CheckInResult =
  * (une commande de 3 billets = 3 entrées indépendantes). Renvoie null si le jeton
  * n'est pas un billet individuel (→ ancien billet porté par la réservation).
  */
-async function checkInIndividualTicket(prisma: PrismaClient, eventId: string, scannerId: string, token: string): Promise<CheckInResult | null> {
+async function checkInIndividualTicket(prisma: PrismaClient, eventId: string, scannerId: string, token: string, method: CheckInMethod): Promise<CheckInResult | null> {
   const ticket = await prisma.ticket.findUnique({
     where: { ticketToken: token },
     select: {
@@ -117,7 +120,7 @@ async function checkInIndividualTicket(prisma: PrismaClient, eventId: string, sc
   const now = new Date()
   const { count } = await prisma.ticket.updateMany({
     where: { id: ticket.id, checkedInAt: null },
-    data: { checkedInAt: now, checkedInById: scannerId },
+    data: { checkedInAt: now, checkedInById: scannerId, checkInMethod: method },
   })
   if (count === 1) return { status: 200, body: { result: 'VALID', checkedInAt: now, participant, tierName: ticket.tierName } }
   const first = await prisma.ticket.findUnique({ where: { id: ticket.id }, select: { checkedInAt: true, checkedInById: true } })
@@ -147,11 +150,13 @@ export async function checkInTicket(prisma: PrismaClient, eventId: string, scann
   }
 
   // QR scanné / jeton complet, sinon code court du billet saisi à la main
-  const token = parseTicketPayload(rawPayload) ?? (await resolveShortCode(prisma, eventId, rawPayload))
+  const scannedToken = parseTicketPayload(rawPayload)
+  const method: CheckInMethod = scannedToken ? 'QR' : 'CODE'
+  const token = scannedToken ?? (await resolveShortCode(prisma, eventId, rawPayload))
   if (!token) return { status: 400, body: { error: 'QR code non reconnu : ce n\'est pas un billet Let\'s Out.', code: 'TICKET_INVALID_FORMAT' } }
 
   // Billet individuel d'abord, sinon ancien billet porté par la réservation
-  const individual = await checkInIndividualTicket(prisma, eventId, scannerId, token)
+  const individual = await checkInIndividualTicket(prisma, eventId, scannerId, token, method)
   if (individual) return individual
 
   const booking = await prisma.booking.findUnique({
@@ -173,7 +178,7 @@ export async function checkInTicket(prisma: PrismaClient, eventId: string, scann
   const now = new Date()
   const { count } = await prisma.booking.updateMany({
     where: { id: booking.id, checkedInAt: null },
-    data: { checkedInAt: now, checkedInById: scannerId },
+    data: { checkedInAt: now, checkedInById: scannerId, checkInMethod: method },
   })
   if (count === 1) return { status: 200, body: { result: 'VALID', checkedInAt: now, participant } }
 

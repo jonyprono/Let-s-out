@@ -31,6 +31,8 @@ import { radarApi, RadarSearchResult } from '../api'
 import { RadarView } from './RadarView'
 import { radarSession, radarSearchKey } from '../radar-session'
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge'
+import { ReportModal } from '@/components/shared/ReportModal'
+import { usersApi } from '@/features/users/api'
 import { useUserProfile } from '@/features/users/UserProfileContext'
 import i18n from '@/lib/i18n'
 
@@ -477,9 +479,20 @@ export function OutRadar() {
     }
   }
 
+  // Signalement depuis OUT RADAR (avant : navigation vers /reports/new, route inexistante → rien n'était envoyé)
+  const [reportUserId, setReportUserId] = useState<string | null>(null)
+  const reportMut = useMutation({
+    mutationFn: ({ userId, reason }: { userId: string; reason: string }) =>
+      usersApi.reportUser(userId, reason, 'Signalé depuis OUT RADAR', 'RADAR'),
+    onSuccess: () => {
+      setReportUserId(null)
+      toast.success(t('outRadar.reportSent'))
+    },
+    onError: () => toast.error(t('outRadar.reportError')),
+  })
   const handleReportUser = (targetId: string) => {
     setActionMenuProfileId(null)
-    navigate(`/reports/new?userId=${targetId}`)
+    setReportUserId(targetId)
   }
 
   // Formatage mm:ss
@@ -1219,6 +1232,12 @@ export function OutRadar() {
           </div>
         </div>
       )}
+      <ReportModal
+        open={!!reportUserId}
+        onClose={() => setReportUserId(null)}
+        isPending={reportMut.isPending}
+        onConfirm={(reason) => { if (reportUserId) reportMut.mutate({ userId: reportUserId, reason }) }}
+      />
     </div>
   )
 }

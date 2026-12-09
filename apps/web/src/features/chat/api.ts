@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
 import { useAuthStore } from '@/stores/auth.store'
+import { uploadTimeoutMs } from '@/features/chat/media-upload'
 
 export interface ConversationMember {
   userId: string
@@ -87,6 +88,8 @@ export interface Message {
   isDeleted?: boolean
   /** Côté app uniquement : photo / vidéo en cours d'envoi (pourcentage envoyé) */
   _uploadProgress?: number
+  /** Côté app uniquement : envoi du média échoué (clé i18n de la cause) — bulle avec Réessayer / Annuler */
+  _uploadError?: string
   reactions?: MessageReaction[]
   poll?: Poll | null
   sender?: {
@@ -165,6 +168,8 @@ export const chatApi = {
     const formData = new FormData()
     formData.append('file', file)
     const { data } = await apiClient.post<{ url: string }>('/chat/upload', formData, {
+      // Délai proportionnel à la taille : une vidéo de 50 Mo en 4G n'est plus coupée à mi-parcours
+      timeout: uploadTimeoutMs(file.size),
       onUploadProgress: onProgress
         ? (e) => { if (e.total) onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))) }
         : undefined,

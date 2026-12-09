@@ -64,17 +64,28 @@ export async function prepareImageForUpload(file: File): Promise<File> {
 }
 
 /** Clé i18n décrivant précisément l'échec d'un envoi de média. */
-export function uploadErrorKey(err: unknown, kind: MediaKind): string {
+export function uploadErrorKey(err: unknown, kind: MediaKind | 'AUDIO'): string {
   if (axios.isAxiosError(err)) {
     const status = err.response?.status
     const code = (err.response?.data as { code?: string } | undefined)?.code
     if (status === 413 || code === 'FILE_TOO_LARGE') {
+      if (kind === 'AUDIO') return 'chatDetails.upload.audioTooLarge'
       return kind === 'VIDEO' ? 'chatDetails.upload.videoTooLarge' : 'chatDetails.upload.imageTooLarge'
     }
     if (code === 'UNSUPPORTED_MEDIA') return 'chatDetails.upload.unsupported'
     if (!err.response || err.code === 'ECONNABORTED' || err.code === 'ERR_NETWORK') return 'chatDetails.upload.network'
   }
+  if (kind === 'AUDIO') return 'chatDetails.erreurDEnvoiDeLa'
   return kind === 'VIDEO' ? 'chatDetails.upload.videoFailed' : 'chatDetails.upload.imageFailed'
+}
+
+/**
+ * Délai maximal d'un envoi de fichier : proportionnel à sa taille (débit montant lent en 4G),
+ * pour qu'une vidéo de 50 Mo ne soit jamais coupée en route. Au moins 3 minutes.
+ */
+export function uploadTimeoutMs(bytes: number): number {
+  const MIN_UPLOAD_BYTES_PER_SECOND = 48 * 1024
+  return Math.max(180_000, Math.ceil(bytes / MIN_UPLOAD_BYTES_PER_SECOND) * 1000 + 60_000)
 }
 
 /**

@@ -305,6 +305,8 @@ model Booking {
   // Billet : jeton secret (256 bits, aléatoire) encodé dans le QR — jamais l'id de réservation
   ticketToken          String?                    @unique
   checkedInAt          DateTime? // 1er scan valide à l'entrée (null = pas encore entré)
+  /// Moyen de validation à l'entrée : 'QR' (QR scanné) ou 'CODE' (code court saisi à la main)
+  checkInMethod        String?
   checkedInById        String? // créateur ou co-organisateur qui a validé
   /// Départ VOLONTAIRE du participant (« Quitter l'événement ») : distingue un départ (peut
   /// redemander / rejoindre) d'un refus de l'organisateur (statut CANCELLED aussi, leftAt null).
@@ -333,6 +335,11 @@ model ParticipantRefundRequest {
   amount     Float
   reason     String
   status     RefundRequestStatus @default(PENDING)
+  /// PARTICIPANT (cagnotte, après l'événement) | PARTICIPANT_LEAVE (départ volontaire d'une participation payée)
+  /// | ORGANIZER_REMOVAL (participant payant retiré par l'organisateur : remboursement à traiter par l'admin)
+  origin      String              @default("PARTICIPANT")
+  /// Auteur de la demande (participant ou organisateur / co-organisateur qui a retiré le participant)
+  initiatorId String?
   reviewedAt DateTime?
   createdAt  DateTime            @default(now())
   updatedAt  DateTime            @updatedAt
@@ -646,6 +653,8 @@ model Ticket {
   paymentId     String?
   checkedInAt   DateTime?
   checkedInById String?
+  /// Moyen de validation à l'entrée : 'QR' (QR scanné) ou 'CODE' (code court saisi à la main)
+  checkInMethod String?
   createdAt     DateTime  @default(now())
 
   booking    Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -721,6 +730,8 @@ model Report {
   eventId     String?
   reason      ReportReason
   description String?
+  /// Écran d'origine du signalement : PROFILE | CHAT | GROUP | RADAR | EVENT
+  source      String?
   status      ReportStatus @default(PENDING)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
